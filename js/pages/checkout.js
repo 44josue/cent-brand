@@ -89,13 +89,7 @@ async function renderPaymentChannels() {
       <span style="font-size:1.4rem">${channelLogo(ch.name)}</span>
       <span style="font-weight:600">${ch.name}</span>
     </label>
-  `).join('') + `
-    <label class="payment-channel-option" data-id="poa">
-      <input type="radio" name="payment_channel" value="poa" style="display:none">
-      <span style="font-size:1.4rem">🚚</span>
-      <span style="font-weight:600">Pay on Arrival</span>
-    </label>
-  `;
+`).join('');
   el.querySelectorAll('.payment-channel-option').forEach(label => {
     label.addEventListener('click', () => {
       el.querySelectorAll('.payment-channel-option').forEach(l => l.classList.remove('selected'));

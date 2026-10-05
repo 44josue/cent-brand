@@ -152,28 +152,12 @@
             <div class="skeleton" style="height:80px;border-radius:var(--radius-lg)"></div>
           </div>
 
-          <!-- Pay on Arrival option -->
-          <div id="poa-card" class="channel-card" style="margin-bottom:var(--space-6);display:flex;align-items:center;gap:var(--space-4)">
-            <div style="font-size:1.8rem">🚪</div>
-            <div style="flex:1">
-              <div style="font-size:var(--text-sm);font-weight:700">Pay on Arrival</div>
-              <div style="font-size:var(--text-xs);color:var(--text-muted);margin-top:2px">Pay in cash when your order is delivered</div>
-            </div>
-            <div style="width:24px;height:24px;border-radius:50%;border:2px solid var(--border);display:flex;align-items:center;justify-content:center;flex-shrink:0" id="poa-radio-indicator"></div>
-          </div>
-
           <!-- Instructions -->
           <div id="channel-instructions" class="card hidden" style="margin-bottom:var(--space-6)">
             <h4 style="margin-bottom:var(--space-4)">How to Pay</h4>
             <div id="instructions-body"></div>
           </div>
-
-          <!-- Pay on Arrival confirmation banner -->
-          <div id="poa-banner" style="display:none;background:rgba(251,191,36,0.1);border:1px solid rgba(251,191,36,0.3);border-radius:var(--radius);padding:var(--space-4);margin-bottom:var(--space-6)">
-            <div style="font-weight:600;font-size:var(--text-sm);margin-bottom:var(--space-1)">🚪 Pay on Arrival selected</div>
-            <div style="font-size:var(--text-sm);color:var(--text-secondary)">Have <strong id="poa-amount-text"></strong> in cash ready when your order arrives. We'll confirm your order now.</div>
-          </div>
-
+          
           <!-- Submission form -->
           <h3 style="font-size:var(--text-lg);margin-bottom:var(--space-4)">Your Details</h3>
           <form id="payment-form" novalidate>
