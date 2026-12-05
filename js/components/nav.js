@@ -31,6 +31,7 @@ export async function renderNav() {
         <ul class="nav-left nav-links" role="list">
           <li><a href="${basePath}" ${currentPath === basePath || currentPath === basePath + 'index.html' ? 'class="active"' : ''}>Home</a></li>
           <li><a href="${basePath}products/" ${currentPath.includes('/products') ? 'class="active"' : ''}>Shop</a></li>
+          <li><a href="${basePath}#rack">Rack</a></li>
           <li><a href="${basePath}about/" ${currentPath.includes('/about') ? 'class="active"' : ''}>About</a></li>
         </ul>
 
@@ -103,6 +104,7 @@ export async function renderNav() {
         <!-- Note: Fixed a hanging quote error here from your previous code -->
         <a href="${basePath}" ${currentPath === basePath || currentPath === basePath + 'index.html' ? 'class="active"' : ''}>Home</a>
         <a href="${basePath}products/" ${currentPath.includes('/products') ? 'class="active"' : ''}>Shop</a>
+        <a href="${basePath}#rack">The Rack</a>
         <a href="${basePath}about/" ${currentPath.includes('/about') ? 'class="active"' : ''}>About</a>
         <a href="${basePath}contact/" ${currentPath.includes('/contact') ? 'class="active"' : ''}>Contact</a>
         <div class="mobile-nav-divider"></div>

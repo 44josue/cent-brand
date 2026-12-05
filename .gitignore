@@ -1,0 +1,18 @@
+# Local secrets — never commit
+.env
+.env.*
+!.env.example
+
+# Private database dumps (customer/order data)
+supabase/private/
+
+# Product images — stored in Supabase storage, not git
+assets/images/products/
+
+# Python
+__pycache__/
+*.pyc
+
+# OS / editor
+.DS_Store
+Thumbs.db

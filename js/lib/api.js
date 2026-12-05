@@ -1,5 +1,9 @@
 import { supabase, EDGE_URL } from './supabase.js';
 import { withCache, invalidate, invalidatePrefix } from './cache.js';
+import { resolveMediaUrl } from './paths.js';
+
+/** Media rows with site-relative asset paths resolved to real URLs. */
+const resolveMedia = list => (list || []).map(m => (m?.url ? { ...m, url: resolveMediaUrl(m.url) } : m));
 
 const TTL = { short: 2 * 60_000, medium: 5 * 60_000, long: 10 * 60_000 };
 
@@ -105,7 +109,7 @@ export async function getProductById(id) {
     .single();
 
   if (error) throw error;
-  return data;
+  return data && { ...data, product_media: resolveMedia(data.product_media) };
 }
 
 export async function getRelatedProducts(categoryId, excludeId, limit = 4) {
@@ -145,6 +149,7 @@ export async function searchProducts(query, limit = 8) {
 
 function normalizeProduct(p) {
   if (!p) return null;
+  p = { ...p, product_media: resolveMedia(p.product_media) };
   const variants = (p.product_variants || []).filter(v => v.is_active);
   const prices = variants.map(v => v.price_cents).filter(Boolean);
   const allMedia = [...(p.product_media || [])].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
@@ -875,6 +880,97 @@ export async function setPrimaryMedia(productId, mediaId) {
   await supabase.from('product_media').update({ is_primary: true }).eq('id', mediaId);
 }
 
+/** Sets what a photo is (front/back/side/detail) — see lib/media-roles.js. */
+export async function updateMediaRole(id, role) {
+  const sort_order = { front: 0, back: 1, side: 2, detail: 3 }[role] ?? 99;
+  const { error } = await supabase.from('product_media').update({ alt: role, sort_order }).eq('id', id);
+  if (error) throw error;
+}
+
+// ── NAMED MEDIA FILES ────────────────────────────────────────────────────────
+// Product photos keep readable names in storage ("bow-cent-tee-black-side.png").
+// The bucket allows insert/delete but not update, so rename = copy + delete and
+// replace = upload + swap; a ?v= stamp on the URL busts browser/CDN caches.
+
+const MEDIA_BUCKET = 'product-images';
+
+function isExistsError(err) {
+  return /exist|duplicate|409/i.test(`${err?.statusCode || ''} ${err?.error || ''} ${err?.message || ''}`);
+}
+
+/**
+ * Uploads under folder/base.ext, adding -2, -3… if that name is taken.
+ * @returns {Promise<{path: string, url: string}>}
+ */
+export async function uploadNamedFile(file, folder, base, ext) {
+  const store = supabase.storage.from(MEDIA_BUCKET);
+  for (let n = 1; n <= 50; n++) {
+    const path = `${folder}/${base}${n > 1 ? `-${n}` : ''}.${ext}`;
+    const { error } = await store.upload(path, file, { upsert: false, contentType: file.type || undefined });
+    if (!error) return { path, url: store.getPublicUrl(path).data.publicUrl };
+    if (!isExistsError(error)) throw error;
+  }
+  throw new Error('Too many files with that name — pick another name.');
+}
+
+/** Renames a photo's file in storage and points its media row at the new name. */
+export async function renameMediaFile(media, oldPath, newBase) {
+  const store = supabase.storage.from(MEDIA_BUCKET);
+  const folder = oldPath.split('/').slice(0, -1).join('/');
+  const ext = oldPath.split('.').pop();
+  let path = null;
+  for (let n = 1; n <= 50 && !path; n++) {
+    const candidate = `${folder}/${newBase}${n > 1 ? `-${n}` : ''}.${ext}`;
+    if (candidate === oldPath) return media.url;
+    const { error } = await store.copy(oldPath, candidate);
+    if (!error) path = candidate;
+    else if (!isExistsError(error)) throw error;
+  }
+  if (!path) throw new Error('Too many files with that name — pick another name.');
+  const url = store.getPublicUrl(path).data.publicUrl;
+  const { error } = await supabase.from('product_media').update({ url }).eq('id', media.id);
+  if (error) { await store.remove([path]); throw error; }
+  await store.remove([oldPath]);
+  return url;
+}
+
+/** Swaps a photo for a new file, keeping its name, view, colour and position. */
+export async function replaceMediaFile(media, oldPath, file) {
+  const store = supabase.storage.from(MEDIA_BUCKET);
+  const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+  const sameExt = oldPath.split('.').pop().toLowerCase() === ext;
+  const folder = oldPath.split('/').slice(0, -1).join('/');
+  const base = oldPath.split('/').pop().replace(/\.[^.]+$/, '');
+  let url;
+  if (sameExt) {
+    // Keep the exact name: park the new file, drop the old one, move it in.
+    const tmp = await uploadNamedFile(file, folder, `${base}-new`, ext);
+    await store.remove([oldPath]);
+    const { error } = await store.copy(tmp.path, oldPath);
+    if (error) url = tmp.url;
+    else { await store.remove([tmp.path]); url = store.getPublicUrl(oldPath).data.publicUrl; }
+  } else {
+    url = (await uploadNamedFile(file, folder, base, ext)).url;
+    await store.remove([oldPath]);
+  }
+  url += `?v=${Date.now()}`;
+  const { error } = await supabase.from('product_media').update({ url }).eq('id', media.id);
+  if (error) throw error;
+  return url;
+}
+
+/** Product-level media rows (not tied to a colour). */
+export async function getProductLevelMedia(productId) {
+  const { data, error } = await supabase
+    .from('product_media')
+    .select('id, url, alt, is_primary, sort_order')
+    .eq('product_id', productId)
+    .is('variant_id', null)
+    .order('sort_order');
+  if (error) throw error;
+  return resolveMedia(data);
+}
+
 export async function insertProductMedia(record) {
   const { data, error } = await supabase.from('product_media').insert(record).select('id').single();
   if (error) throw error;
@@ -888,6 +984,7 @@ export async function getVariantMedia(variantId) {
     .eq('variant_id', variantId)
     .order('sort_order');
   if (error) throw error;
+  if (data) return resolveMedia(data);
   return data || [];
 }
 
