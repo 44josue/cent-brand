@@ -1,7 +1,8 @@
 import { renderAdminShell } from '../../components/admin-shell.js';
-import { getProductById, upsertProduct, upsertVariant, deleteVariant, deleteProductMedia, setPrimaryMedia, insertProductMedia, getVariantMedia, getCategories, getCollections, getAdminCollaborators, getRestockSubscriberCount } from '../../lib/api.js';
+import { getProductById, upsertProduct, upsertVariant, deleteVariant, deleteProductMedia, setPrimaryMedia, insertProductMedia, getVariantMedia, getCategories, getCollections, getAdminCollaborators, getRestockSubscriberCount, updateMediaRole, uploadNamedFile, renameMediaFile, replaceMediaFile, getProductLevelMedia } from '../../lib/api.js';
+import { roleOf, nextRole, roleOptionsHtml, isVideoUrl, ROLE_HELP, parseMediaName, slugPart, storagePathFromUrl, mediaFileName, ROLE_ORDER } from '../../lib/media-roles.js';
+import { studioCutout } from '../../lib/studio-cutout.js';
 import { formatRWF, getParam, toast, slugify, initTheme } from '../../lib/utils.js';
-import { supabase } from '../../lib/supabase.js';
 import { pageUrl } from '../../lib/paths.js';
 
 initTheme();
@@ -66,13 +67,23 @@ function renderForm(container, product, categories, collections, collaborators =
           <p style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-3)">
             ${!productId ? 'Save the product first to add images.' : 'Shown on the product card and as the default product photo. The starred image is primary.'}
           </p>
+          ${productId ? `<p class="media-role-help">${ROLE_HELP} <a href="${pageUrl('assets/docs/cent-rack-guide.pdf')}" download target="_blank" rel="noopener">Download the Rack guide (PDF)</a></p>
+          <div class="media-clean-opts">
+            <label><input type="checkbox" id="pf-clean-bg" checked> Remove background automatically <span>(Front / Back / Side photos — like the rack's current pieces)</span></label>
+            <label><input type="checkbox" id="pf-flatlay"> Flat-lay white tee <span>(trims the back hem + shadow peeking out under the front hem)</span></label>
+          </div>` : ''}
           <div id="pf-images-grid" style="display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-3)"></div>
           ${productId ? `
-            <label class="btn btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
-              <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-              Add Image
-              <input type="file" id="pf-image-input" accept="image/*,video/mp4,video/webm,video/quicktime" multiple style="display:none">
-            </label>
+            <div class="media-upload-row">
+              <label class="media-role-label">Upload as
+                <select class="input input-sm media-role-select" id="pf-upload-role" aria-label="Image type for the next upload">${roleOptionsHtml('front')}</select>
+              </label>
+              <label class="btn btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+                <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+                Add Image
+                <input type="file" id="pf-image-input" accept="image/*,video/mp4,video/webm,video/quicktime" multiple style="display:none">
+              </label>
+            </div>
           ` : ''}
         </div>
 
@@ -166,10 +177,7 @@ function renderForm(container, product, categories, collections, collaborators =
     document.getElementById('pf-image-input')?.addEventListener('change', async (e) => {
       const files = Array.from(e.target.files || []);
       e.target.value = '';
-      for (const file of files) {
-        await uploadMedia(file, productId);
-      }
-      loadProductImages(productId);
+      await uploadFiles(files, { roleSel: document.getElementById('pf-upload-role') });
     });
   }
 
@@ -223,13 +231,19 @@ function variantRow(v) {
         <div class="vr-media-panel" style="display:none;padding:var(--space-3);border-top:1px solid var(--border);background:var(--bg-base)">
           <div style="font-size:var(--text-xs);color:var(--text-muted);margin-bottom:var(--space-3)">
             Variant photos — up to 5 images + 1 video. Selecting this variant on the product page will show these images.
+            On the Rack, a colour’s Front/Back photos power its colour tag and the front/back flip.
           </div>
           <div class="vr-media-grid" style="display:flex;flex-wrap:wrap;gap:var(--space-2);margin-bottom:var(--space-3)"></div>
-          <label class="btn btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
-            <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
-            Add Media
-            <input type="file" class="vr-file-input" accept="image/*,video/mp4,video/webm,video/quicktime" multiple style="display:none">
-          </label>
+          <div class="media-upload-row">
+            <label class="media-role-label">Upload as
+              <select class="input input-sm media-role-select vr-upload-role" aria-label="Image type for the next upload">${roleOptionsHtml('front')}</select>
+            </label>
+            <label class="btn btn-secondary btn-sm" style="cursor:pointer;display:inline-flex;align-items:center;gap:6px">
+              <svg width="13" height="13" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/></svg>
+              Add Media
+              <input type="file" class="vr-file-input" accept="image/*,video/mp4,video/webm,video/quicktime" multiple style="display:none">
+            </label>
+          </div>
         </div>
       ` : ''}
 
@@ -305,7 +319,6 @@ function bindVariantRow(row) {
       const files = Array.from(e.target.files);
       if (!files.length) return;
       const variantId = row.dataset.id;
-      const pid = getParam('id');
       const grid = mediaPanel.querySelector('.vr-media-grid');
 
       const existingCount = grid.querySelectorAll('.image-thumb').length;
@@ -313,25 +326,18 @@ function bindVariantRow(row) {
       let imgCount = existingCount - existingVideos;
       let vidCount = existingVideos;
 
+      const allowed = [];
       for (const file of files) {
         const isVideo = file.type.startsWith('video/');
         if (isVideo && vidCount >= 1) { toast.error('Max 1 video per variant.'); continue; }
         if (!isVideo && imgCount >= 5) { toast.error('Max 5 images per variant.'); continue; }
-        toast.info(`Uploading ${file.name}...`);
-        try {
-          const ext = file.name.split('.').pop();
-          const folder = isVideo ? 'videos' : 'images';
-          const path = `products/${pid}/variants/${variantId}/${folder}/${Date.now()}.${ext}`;
-          const { error: upErr } = await supabase.storage.from('product-images').upload(path, file, { upsert: true });
-          if (upErr) throw upErr;
-          const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(path);
-          await insertProductMedia({ product_id: pid, variant_id: variantId, url: publicUrl, is_primary: false, sort_order: 99 });
-          if (isVideo) vidCount++; else imgCount++;
-          toast.success(`Uploaded!`);
-        } catch (err) {
-          toast.error(err.message || 'Upload failed.');
-        }
+        if (isVideo) vidCount++; else imgCount++;
+        allowed.push(file);
       }
+      await uploadFiles(allowed, {
+        roleSel: row.querySelector('.vr-upload-role'),
+        variant: { id: variantId, color: row.querySelector('.vr-color')?.value.trim() || null },
+      });
       e.target.value = '';
       await loadVariantMedia(row, mediaPanel);
     });
@@ -343,17 +349,27 @@ async function loadVariantMedia(row, panel) {
   if (!grid) return;
   try {
     const media = await getVariantMedia(row.dataset.id);
+    media.forEach(m => mediaById.set(m.id, m));
     grid.innerHTML = media.length ? media.map(m => {
       const isVideo = m.url?.match(/\.(mp4|webm|mov)$/i);
       return `
+        <div class="media-tile">
         <div class="image-thumb" data-id="${m.id}" ${isVideo ? 'data-type="video"' : ''} style="position:relative;width:72px;height:96px;border-radius:var(--radius);overflow:hidden;background:var(--bg-card)">
           ${isVideo
             ? `<video src="${m.url}" style="width:100%;height:100%;object-fit:cover" muted></video>
                <div style="position:absolute;top:2px;left:2px;background:rgba(0,0,0,.7);color:#fff;font-size:9px;padding:1px 4px;border-radius:3px">VIDEO</div>`
             : `<img src="${m.url}" style="width:100%;height:100%;object-fit:cover" loading="lazy">`}
           <button class="vr-media-del" data-id="${m.id}" style="position:absolute;top:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:10px;cursor:pointer;display:flex;align-items:center;justify-content:center">✕</button>
+        </div>
+        ${roleTileSelect(m, isVideo)}
+        ${tileFileControls(m)}
         </div>`;
     }).join('') : '<span style="font-size:var(--text-xs);color:var(--text-muted)">No media yet</span>';
+
+    bindRoleSelects(grid);
+    bindTileFileControls(grid, () => loadVariantMedia(row, panel));
+    const nextSel = row.querySelector('.vr-upload-role');
+    if (nextSel) nextSel.value = nextRole(media);
 
     grid.querySelectorAll('.vr-media-del').forEach(btn => {
       btn.addEventListener('click', async () => {
@@ -367,41 +383,220 @@ async function loadVariantMedia(row, panel) {
 }
 
 
-async function uploadMedia(file, productId) {
-  try {
-    const ext = file.name.split('.').pop();
+// ── RACK IMAGE ROLES ─────────────────────────────────────────────────────────
+// Each photo says what it is (Front / Back / Side / Detail) so the storefront
+// rack can flip front↔back, show side profiles and swap colourways correctly.
+// Older photos with no role show an "— Choose —" prompt.
+function roleTileSelect(m, isVideo) {
+  if (isVideo) return '<div class="media-role-video">Video</div>';
+  const role = roleOf(m);
+  return `<select class="input input-sm media-role-select media-tile-role ${role ? '' : 'is-unset'}" data-id="${m.id}" aria-label="Image type">
+    ${role ? '' : '<option value="" selected disabled>— Choose —</option>'}${roleOptionsHtml(role)}
+  </select>`;
+}
+
+function bindRoleSelects(grid) {
+  grid.querySelectorAll('.media-tile-role').forEach(sel => {
+    sel.addEventListener('change', async () => {
+      sel.disabled = true;
+      try {
+        await updateMediaRole(sel.dataset.id, sel.value);
+        sel.classList.remove('is-unset');
+        sel.querySelector('option[value=""]')?.remove();
+        toast.success(`Marked as ${sel.options[sel.selectedIndex].text}`);
+      } catch (err) {
+        toast.error(err.message || 'Could not save image type.');
+      }
+      sel.disabled = false;
+    });
+  });
+}
+
+// ── NAMED UPLOADS ────────────────────────────────────────────────────────────
+// Files are stored as "<product>-<colour>-<view>.ext". A file already named that
+// way (e.g. bow-cent-tee-black-side.png) picks its own view and colour:
+//   • the product's main colour (first variant colour) → Product Images
+//   • any other colour → that colour's variant → Images
+// Unnamed files use the "Upload as" picker, which then advances front→back→side.
+
+const mediaById = new Map();
+const NEXT_ROLE = { front: 'back', back: 'side', side: 'detail', detail: 'detail' };
+
+/** Saved variants' colours in list order, first = main colour. */
+function savedColours() {
+  const seen = new Map();
+  document.querySelectorAll('.variant-row').forEach(row => {
+    const color = row.querySelector('.vr-color')?.value.trim();
+    if (!color || row.dataset.id.startsWith('new-') || seen.has(color.toLowerCase())) return;
+    seen.set(color.toLowerCase(), { color, variantId: row.dataset.id });
+  });
+  return [...seen.values()];
+}
+
+function productBaseName() {
+  return slugPart(document.getElementById('pf-name')?.value) || slugPart(document.getElementById('pf-slug')?.value) || 'product';
+}
+
+const titleCase = s => s ? s[0].toUpperCase() + s.slice(1) : s;
+
+async function uploadFiles(files, { roleSel = null, variant = null } = {}) {
+  if (!files.length) return;
+  const pid = getParam('id');
+  const colours = savedColours();
+  const main = colours[0]?.color || null;
+  let pickerRole = roleSel?.value || 'front';
+  const touched = new Set();
+
+  for (let file of files) {
     const isVideo = file.type.startsWith('video');
-    const folder = isVideo ? 'videos' : 'images';
-    const path = `products/${productId}/${folder}/${Date.now()}.${ext}`;
-    const { error } = await supabase.storage.from('product-images').upload(path, file, { upsert: true });
-    if (error) throw error;
-    const { data: { publicUrl } } = supabase.storage.from('product-images').getPublicUrl(path);
-    const { count } = await supabase
-      .from('product_media').select('id', { count: 'exact', head: true })
-      .eq('product_id', productId).is('variant_id', null);
-    await insertProductMedia({ product_id: productId, url: publicUrl, is_primary: !count, sort_order: 99 });
-    toast.success(`${isVideo ? 'Video' : 'Image'} uploaded.`);
+    const parsed = parseMediaName(file.name, colours.map(c => c.color));
+    const role = isVideo ? null : (parsed.role || pickerRole);
+    if (!isVideo && !parsed.role) pickerRole = NEXT_ROLE[pickerRole];
+
+    // Where does it go? A variant panel pins the colour; otherwise the name decides.
+    let target = variant;
+    const colour = variant ? variant.color : parsed.color;
+    if (!variant && parsed.color && main && parsed.color.toLowerCase() !== main.toLowerCase()) {
+      target = { id: colours.find(c => c.color === parsed.color).variantId, color: parsed.color };
+    }
+
+    const folder = `products/${pid}${target ? `/variants/${target.id}` : ''}/${isVideo ? 'videos' : 'images'}`;
+    const base = [productBaseName(), colour && slugPart(colour), role || 'video'].filter(Boolean).join('-');
+    file = await cleanForRack(file, role);
+    const ext = (file.name.split('.').pop() || 'png').toLowerCase();
+    const where = [colour || (target ? null : 'Main'), role && titleCase(role)].filter(Boolean).join(' · ');
+
+    try {
+      // Same colour + same view already there? Offer to replace instead of piling up.
+      const existing = role && role !== 'detail'
+        ? (target ? await getVariantMedia(target.id) : await getProductLevelMedia(pid)).find(m => roleOf(m) === role)
+        : null;
+      const oldPath = existing && storagePathFromUrl(existing.url);
+      if (existing && oldPath && confirm(`There is already a ${where} photo (${mediaFileName(existing.url)}).\n\nReplace it with ${file.name}?`)) {
+        await replaceMediaFile(existing, oldPath, file);
+        toast.success(`${file.name} → replaced ${where}`);
+      } else {
+        const { url } = await uploadNamedFile(file, folder, base, ext);
+        await insertProductMedia({
+          product_id: pid, url, is_primary: false,
+          sort_order: ROLE_ORDER[role] ?? 99,
+          ...(target ? { variant_id: target.id } : {}),
+          ...(role ? { alt: role } : {}),
+        });
+        toast.success(`${file.name} → ${where}`);
+      }
+      touched.add(target ? target.id : 'product');
+    } catch (err) {
+      toast.error(`${file.name}: ${err.message || 'upload failed'}`);
+    }
+  }
+
+  if (roleSel) roleSel.value = pickerRole;
+  if (touched.has('product')) {
+    await ensurePrimary(pid);
+    loadProductImages(pid);
+  }
+  document.querySelectorAll('.variant-row').forEach(row => {
+    const panel = row.querySelector('.vr-media-panel');
+    if (touched.has(row.dataset.id) && panel && panel.style.display !== 'none') loadVariantMedia(row, panel);
+  });
+}
+
+/**
+ * Front / Back / Side photos are cut out of their studio backdrop before
+ * upload (js/lib/studio-cutout.js), so every product hangs on the rack with
+ * clean edges. Detail shots, videos, already-transparent PNGs and photos with
+ * a busy background are uploaded unchanged.
+ */
+async function cleanForRack(file, role) {
+  if (!['front', 'back', 'side'].includes(role) || !file.type.startsWith('image/')) return file;
+  if (!document.getElementById('pf-clean-bg')?.checked) return file;
+  try {
+    const blob = await studioCutout(file, { flatLay: !!document.getElementById('pf-flatlay')?.checked });
+    if (!blob) return file;
+    toast.info(`${file.name}: background removed`);
+    return new File([blob], file.name.replace(/\.[^.]+$/, '') + '.png', { type: 'image/png' });
   } catch (err) {
-    toast.error(err.message || 'Upload failed.');
+    console.warn('cut-out failed, uploading the original', err);
+    return file;
   }
 }
+
+/** Keep the product card on the Front photo once there is one. */
+async function ensurePrimary(pid) {
+  const media = (await getProductLevelMedia(pid)).filter(m => !isVideoUrl(m.url));
+  const primary = media.find(m => m.is_primary);
+  const front = media.find(m => roleOf(m) === 'front');
+  const want = front && (!primary || roleOf(primary) !== 'front') ? front : (!primary ? media[0] : null);
+  if (want) await setPrimaryMedia(pid, want.id);
+}
+
+/** File name + Rename / Replace under each photo tile. */
+function tileFileControls(m) {
+  const name = mediaFileName(m.url);
+  const managed = !!storagePathFromUrl(m.url);
+  return `
+    <div class="media-tile-name" title="${escHtml(name)}">${escHtml(name)}</div>
+    ${managed ? `<div class="media-tile-actions">
+      <button type="button" class="media-tile-btn" data-act="rename" data-id="${m.id}" title="Rename this file">Rename</button>
+      <label class="media-tile-btn" title="Upload a new file in its place">Replace
+        <input type="file" data-act="replace" data-id="${m.id}" accept="${isVideoUrl(m.url) ? 'video/mp4,video/webm,video/quicktime' : 'image/*'}" hidden>
+      </label>
+    </div>` : ''}`;
+}
+
+function bindTileFileControls(grid, reload) {
+  grid.querySelectorAll('[data-act="rename"]').forEach(btn => btn.addEventListener('click', async () => {
+    const m = mediaById.get(btn.dataset.id);
+    const path = m && storagePathFromUrl(m.url);
+    if (!path) return;
+    const current = mediaFileName(m.url).replace(/\.[^.]+$/, '');
+    const input = prompt('New file name (letters, numbers and dashes — the extension stays):', current);
+    const base = slugPart(input);
+    if (!input || !base || base === current) return;
+    btn.disabled = true;
+    try {
+      await renameMediaFile(m, path, base);
+      // A name ending in "-back" etc. also sets the view, so name and type agree.
+      const role = parseMediaName(base).role;
+      if (role && role !== roleOf(m) && !isVideoUrl(m.url)) await updateMediaRole(m.id, role);
+      toast.success('Renamed.');
+    } catch (err) {
+      toast.error(err.message || 'Could not rename.');
+    }
+    reload();
+  }));
+  grid.querySelectorAll('input[data-act="replace"]').forEach(inp => inp.addEventListener('change', async () => {
+    const file = inp.files?.[0];
+    inp.value = '';
+    const m = mediaById.get(inp.dataset.id);
+    const path = m && storagePathFromUrl(m.url);
+    if (!file || !path) return;
+    toast.info(`Replacing with ${file.name}…`);
+    try {
+      await replaceMediaFile(m, path, await cleanForRack(file, roleOf(m)));
+      toast.success('Image replaced.');
+    } catch (err) {
+      toast.error(err.message || 'Could not replace.');
+    }
+    reload();
+  }));
+}
+
+const escHtml = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 async function loadProductImages(productId) {
   const grid = document.getElementById('pf-images-grid');
   if (!grid) return;
   grid.innerHTML = '<div class="skeleton" style="width:72px;height:96px"></div>';
   try {
-    const { data: media, error } = await supabase
-      .from('product_media')
-      .select('id, url, is_primary, sort_order')
-      .eq('product_id', productId)
-      .is('variant_id', null)
-      .order('sort_order');
-    if (error) throw error;
+    const media = await getProductLevelMedia(productId);
+    media.forEach(m => mediaById.set(m.id, m));
 
     grid.innerHTML = media.length ? media.map(m => {
       const isVideo = m.url?.match(/\.(mp4|webm|mov)$/i);
       return `
+        <div class="media-tile">
         <div class="image-thumb" data-id="${m.id}" style="position:relative;width:72px;height:96px;border-radius:var(--radius);overflow:hidden;background:var(--bg-card);border:2px solid ${m.is_primary ? 'var(--accent)' : 'transparent'}">
           ${isVideo
             ? `<video src="${m.url}" style="width:100%;height:100%;object-fit:cover"></video>`
@@ -409,8 +604,16 @@ async function loadProductImages(productId) {
           ${!m.is_primary ? `<button class="pf-img-primary-btn" data-id="${m.id}" title="Set as primary" style="position:absolute;bottom:2px;left:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:10px;cursor:pointer">★</button>` : ''}
           <button class="pf-img-del-btn" data-id="${m.id}" style="position:absolute;top:2px;right:2px;background:rgba(0,0,0,.6);color:#fff;border:none;border-radius:50%;width:18px;height:18px;font-size:10px;cursor:pointer;display:flex;align-items:center;justify-content:center">✕</button>
         </div>
+        ${roleTileSelect(m, isVideo)}
+        ${tileFileControls(m)}
+        </div>
       `;
     }).join('') : '<span style="font-size:var(--text-xs);color:var(--text-muted)">No images yet</span>';
+
+    bindRoleSelects(grid);
+    bindTileFileControls(grid, () => loadProductImages(productId));
+    const nextSel = document.getElementById('pf-upload-role');
+    if (nextSel) nextSel.value = nextRole(media);
 
     grid.querySelectorAll('.pf-img-primary-btn').forEach(btn => {
       btn.addEventListener('click', async () => {

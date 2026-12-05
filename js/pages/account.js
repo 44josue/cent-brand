@@ -5,7 +5,7 @@ import { getOrdersByCustomer, callEdge } from '../lib/api.js';
 import { supabase } from '../lib/supabase.js';
 import { formatRWF, formatDate, modal, toast, statusBadge, shortToken, initTheme, initPasswordToggles, confirmDialog } from '../lib/utils.js';
 import { updateCartBadges } from '../lib/cart.js';
-import { pageUrl } from '../lib/paths.js';
+import { pageUrl, resolveMediaUrl } from '../lib/paths.js';
 
 initTheme();
 renderNav();
@@ -433,7 +433,7 @@ function renderWishlist(items) {
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-4);margin-top:var(--space-4)">
       ${items.map(p => {
         const variants = (p.product_variants || []).filter(v => v.is_active);
-        const media = [...(p.product_media || [])].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
+        const media = [...(p.product_media || [])].map(m => ({ ...m, url: resolveMediaUrl(m.url) })).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
         const img = media.find(m => m.is_primary) || media[0];
         const minPrice = variants.length ? Math.min(...variants.map(v => v.price_cents)) : null;
         return `

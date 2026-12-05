@@ -15,6 +15,7 @@
   <link rel="stylesheet" href="css/components.css">
   <link rel="stylesheet" href="css/nav.css">
   <link rel="stylesheet" href="css/footer.css">
+  <link rel="stylesheet" href="css/rack.css">
 
   <link rel="icon" type="image/x-icon" href="assets/images/icon.png">
     
@@ -454,12 +455,90 @@
         <a href="products/" class="btn btn-primary btn-lg">Shop Now</a>
         <a href="about/" class="btn btn-secondary btn-lg">Our Story</a>
       </div>
-      <button class="hero-scroll-btn" aria-label="Scroll down" onclick="document.querySelector('.featured-section')?.scrollIntoView({behavior:'smooth'})">
+      <button class="hero-scroll-btn" aria-label="Scroll down" onclick="document.getElementById('rack')?.scrollIntoView({behavior:'smooth'})">
         <svg width="20" height="20" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
           <path stroke-linecap="round" stroke-linejoin="round" d="m19 9-7 7-7-7"/>
         </svg>
       </button>
     </section>
+
+
+    <!-- The Rack: interactive clothing rail (js/pages/rack.js, css/rack.css) -->
+    <div id="rack" class="rack-home">
+    <section class="rack-stage" id="rack-stage" data-view="loading" tabindex="-1" aria-roledescription="carousel" aria-label="The CENT rack">
+
+      <div class="rack-topbar">
+        <div class="rack-meta">
+          <a href="products/" class="btn btn-secondary btn-sm rack-topbtn" aria-label="Grid view — see all products as a grid">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg>
+            Grid view
+          </a>
+          <span class="rack-counter" id="rack-counter" aria-hidden="true"></span>
+        </div>
+        <span class="rack-hint">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V11m0-1.5a1.5 1.5 0 0 1 3 0V11m0-.5a1.5 1.5 0 0 1 3 0v4a6 6 0 0 1-6 6h-.6a6 6 0 0 1-4.6-2.2L4.5 15a1.6 1.6 0 0 1 2.4-2.1L9 15"/></svg>
+          Tap a piece &middot; swipe to browse
+        </span>
+        <button class="btn btn-secondary btn-sm rack-topbtn rack-close" id="rack-close" type="button" aria-label="Close — back to the full rack (Esc)">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
+          Close <kbd aria-hidden="true">Esc</kbd>
+        </button>
+      </div>
+
+      <!-- Chrome rail on two ceiling drops -->
+      <div class="rack-rail" aria-hidden="true">
+        <span class="rack-drop rack-drop--l"></span>
+        <span class="rack-drop rack-drop--r"></span>
+        <span class="rack-rod"></span>
+      </div>
+
+      <div class="rack-track" id="rack-track">
+        <!-- Loading silhouettes, replaced once products arrive -->
+        <div class="rack-skeleton" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+      </div>
+
+      <div class="rack-tags" id="rack-tags" role="group" aria-label="Colourways"></div>
+
+      <button class="rack-arrow rack-arrow--prev" id="rack-prev" type="button" aria-label="Previous piece">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" stroke-linejoin="round" d="M15 6l-6 6 6 6"/></svg>
+      </button>
+      <button class="rack-arrow rack-arrow--next" id="rack-next" type="button" aria-label="Next piece">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6l6 6-6 6"/></svg>
+      </button>
+
+      <div class="rack-caption" id="rack-caption">
+        <h2 class="rack-name" id="rack-name">&nbsp;</h2>
+        <p class="rack-sub" id="rack-sub">&nbsp;</p>
+
+        <div class="rack-caption-rack">
+          <button class="btn btn-secondary rack-cta" id="rack-see" type="button">See availability</button>
+        </div>
+
+        <div class="rack-caption-inspect">
+          <div class="rack-segment" role="group" aria-label="Garment side">
+            <button type="button" class="rack-segment-btn is-on" data-face="front" aria-pressed="true">Front</button>
+            <button type="button" class="rack-segment-btn" data-face="back" aria-pressed="false">Back</button>
+          </div>
+          <button class="rack-buy-link" id="rack-buy" type="button">Select size / Buy <span aria-hidden="true">&rarr;</span></button>
+        </div>
+      </div>
+
+      <div class="rack-marquee" aria-hidden="true">
+        <div class="rack-marquee-track" id="rack-marquee"></div>
+      </div>
+
+      <p class="sr-only" id="rack-live" aria-live="polite"></p>
+    </section>
+
+    <!-- Stage 3: split-screen detail -->
+    <section class="rack-detail" id="rack-detail" aria-label="Product details" aria-hidden="true">
+      <div class="rack-detail-media">
+        <div class="rack-detail-face" id="detail-face"></div>
+        <div class="rack-detail-views" id="detail-views" role="group" aria-label="View"></div>
+      </div>
+      <div class="rack-detail-info" id="detail-info"></div>
+    </section>
+    </div>
 
 
 <!-- Every Cent Matters -->
@@ -615,5 +694,6 @@
   </div>
   <div id="toast-container"></div>
   <script type="module" src="js/pages/home.js"></script>
+  <script type="module" src="js/pages/rack.js"></script>
 <script type="module" src="js/lib/sw-register.js"></script></body>
 </html>

@@ -33,6 +33,7 @@ export function renderFooter() {
           <h5>Shop</h5>
           <ul>
             <li><a href="${pageUrl('products/')}">All Products</a></li>
+            <li><a href="${pageUrl('#rack')}">The Rack</a></li>
             <li><a href="${pageUrl('products/?sort=newest')}">New Arrivals</a></li>
             <li><a href="${pageUrl('products/?featured=true')}">Featured</a></li>
             <li><a href="${pageUrl('collaborators/')}">Collaborations</a></li>
