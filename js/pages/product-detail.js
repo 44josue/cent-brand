@@ -3,6 +3,7 @@ import { renderFooter } from '../components/footer.js';
 import { formatRWF, getParam, toast, modal, renderMarkdown } from '../lib/utils.js';
 import { pageUrl } from '../lib/paths.js';
 import { trackScrollPosition, restoreScrollPosition } from '../lib/page-state.js';
+import { roleOf } from '../lib/media-roles.js';
 
 renderNav();
 renderFooter();
@@ -490,17 +491,28 @@ async function loadRelated(categoryId, excludeId) {
     if (!section || !grid) return;
 
     section.classList.remove('hidden');
-    grid.innerHTML = products.map(p => `
-      <article class="product-card">
-        <a href="${pageUrl('product/')}?slug=${p.slug}" class="product-card-image">
-          <img src="${p.primaryImage || ''}" alt="${p.name}" loading="lazy" width="400" height="533"
-            onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22533%22%3E%3Crect width=%22400%22 height=%22533%22 fill=%22%23161616%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 fill=%22%23444%22 font-size=%2236%22 letter-spacing=%224%22 font-family=%22system-ui%22%3Ecent%3C/text%3E%3C/svg%3E'">
-        </a>
-        <a href="${pageUrl('product/')}?slug=${p.slug}" class="product-card-body" style="display:block;text-decoration:none">
-          <div class="product-card-name">${p.name}</div>
-          <div class="product-card-price">${p.minPrice ? formatRWF(p.minPrice) : 'N/A'}</div>
-        </a>
-      </article>
-    `).join('');
+    const ph = `data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22533%22%3E%3Crect width=%22400%22 height=%22533%22 fill=%22%23161616%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 fill=%22%23444%22 font-size=%2236%22 letter-spacing=%224%22 font-family=%22system-ui%22%3Ecent%3C/text%3E%3C/svg%3E`;
+    grid.innerHTML = products.map(p => {
+      const imgs = (p.media || []).filter(m => !m.url?.match(/\.(mp4|webm|mov)$/i) && roleOf(m) !== 'detail');
+      const front = imgs.find(m => roleOf(m) === 'front') || imgs.find(m => m.is_primary) || imgs[0];
+      const back  = imgs.find(m => roleOf(m) === 'back') || imgs.find(m => !roleOf(m) && m.url !== front?.url) || null;
+      const flip  = !!back && !!front;
+      return `
+        <article class="product-card">
+          <a href="${pageUrl('product/')}?slug=${p.slug}" class="product-card-image">
+            ${flip ? `
+              <div class="pci-flip">
+                <div class="pci-front"><img src="${front.url}" alt="${p.name}" loading="lazy" width="400" height="533" onerror="this.src='${ph}'"></div>
+                <div class="pci-back"><img src="${back.url}" alt="${p.name}" loading="lazy" width="400" height="533" onerror="this.src='${ph}'"></div>
+              </div>
+            ` : `<img src="${front?.url || p.primaryImage || ph}" alt="${p.name}" loading="lazy" width="400" height="533" onerror="this.src='${ph}'">`}
+          </a>
+          <a href="${pageUrl('product/')}?slug=${p.slug}" class="product-card-body" style="display:block;text-decoration:none">
+            <div class="product-card-name">${p.name}</div>
+            <div class="product-card-price">${p.minPrice ? formatRWF(p.minPrice) : 'N/A'}</div>
+          </a>
+        </article>
+      `;
+    }).join('');
   } catch { /* silent */ }
 }

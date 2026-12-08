@@ -3,6 +3,7 @@ import { renderFooter } from '../components/footer.js';
 import { formatRWF, getParam, setParams, debounce, toast } from '../lib/utils.js';
 import { pageUrl } from '../lib/paths.js';
 import { cacheGet, cacheSet, restoreScrollPosition, trackScrollPosition } from '../lib/page-state.js';
+import { roleOf } from '../lib/media-roles.js';
 
 renderNav();
 renderFooter();
@@ -236,11 +237,31 @@ function productCard(p) {
   const hasSlider = images.length > 1;
   const placeholder = `data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22533%22%3E%3Crect width=%22400%22 height=%22533%22 fill=%22%23161616%22/%3E%3C/svg%3E`;
 
+  const nonDetail = images.filter(m => roleOf(m) !== 'detail');
+  const frontImg = nonDetail.find(m => roleOf(m) === 'front')
+                   || nonDetail.find(m => m.is_primary)
+                   || nonDetail[0];
+  const backImg  = nonDetail.find(m => roleOf(m) === 'back')
+                   || nonDetail.find(m => !roleOf(m) && m.url !== frontImg?.url)
+                   || null;
+  const hasFlip  = !!backImg && !!frontImg;
+
   return `
     <article class="product-card" role="article" data-id="${p.id}">
       <div class="product-card-image" style="position:relative">
         <a href="${pageUrl(`product/?slug=${p.slug}`)}" class="product-card-img-link" tabindex="-1">
-          ${hasSlider ? `
+          ${hasFlip ? `
+            <div class="pci-flip">
+              <div class="pci-front">
+                <img src="${frontImg.url}" alt="${frontImg.alt || p.name}" loading="eager" width="400" height="533"
+                  onerror="this.src='${placeholder}'">
+              </div>
+              <div class="pci-back">
+                <img src="${backImg.url}" alt="${backImg.alt || p.name}" loading="lazy" width="400" height="533"
+                  onerror="this.src='${placeholder}'">
+              </div>
+            </div>
+          ` : hasSlider ? `
             <div class="card-slider" data-idx="0">
               ${images.map((m, i) => `
                 <img src="${m.url}" alt="${m.alt || p.name}" loading="${i === 0 ? 'eager' : 'lazy'}"

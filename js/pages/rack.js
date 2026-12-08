@@ -67,8 +67,41 @@ Promise.all([import('../lib/api.js'), import('../lib/cart.js')])
 
 // ── LOAD ─────────────────────────────────────────────────────────────────────
 
+const RACK_CACHE_KEY = 'cent_rack_v1';
+const RACK_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
+function getRackCache() {
+  try {
+    const s = localStorage.getItem(RACK_CACHE_KEY);
+    if (!s) return null;
+    const { ts, data } = JSON.parse(s);
+    return Date.now() - ts < RACK_CACHE_TTL ? data : null;
+  } catch { return null; }
+}
+
+function setRackCache(data) {
+  try { localStorage.setItem(RACK_CACHE_KEY, JSON.stringify({ ts: Date.now(), data })); }
+  catch {}
+}
+
 async function load() {
+  const cached = getRackCache();
+
+  if (cached) {
+    // Render immediately from cache; refresh in background without blocking.
+    renderRack(cached);
+    api.getProducts({ sort: 'featured', limit: MAX_ITEMS })
+      .then(fresh => setRackCache(fresh))
+      .catch(() => {});
+    return;
+  }
+
   const products = await api.getProducts({ sort: 'featured', limit: MAX_ITEMS });
+  setRackCache(products);
+  renderRack(products);
+}
+
+function renderRack(products) {
   state.items = products.map(toRackItem);
   if (!state.items.length) {
     showMessage('The rack is empty', 'New pieces are on their way — check back soon.', false);

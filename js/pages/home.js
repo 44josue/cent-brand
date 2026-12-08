@@ -3,6 +3,7 @@ import { renderFooter } from '../components/footer.js';
 import { initTheme, formatRWF, toast, modal } from '../lib/utils.js';
 import { pageUrl } from '../lib/paths.js';
 import { trackScrollPosition, restoreScrollPosition } from '../lib/page-state.js';
+import { roleOf } from '../lib/media-roles.js';
 
 // These are filled after dynamic imports resolve
 let getProducts, getCategories, getSiteSection, getCollaborators, getLiveCmsImagesBySection;
@@ -201,14 +202,38 @@ async function loadCmsContent() {
 function productCard(p) {
   const price = p.minPrice ? formatRWF(p.minPrice) : 'N/A';
   const hasMultiple = p.maxPrice && p.maxPrice !== p.minPrice;
-  const img = p.primaryImage || '';
   const wishlisted = isWishlisted(p.id);
+  const placeholder = `data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22533%22%3E%3Crect width=%22400%22 height=%22533%22 fill=%22%23161616%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 fill=%22%23525252%22 font-size=%2214%22 font-family=%22system-ui%22%3Ecent%3C/text%3E%3C/svg%3E`;
+
+  const images = (p.media || []).filter(m => !m.url?.match(/\.(mp4|webm|mov)$/i));
+  const nonDetail = images.filter(m => roleOf(m) !== 'detail');
+  const frontImg = nonDetail.find(m => roleOf(m) === 'front')
+                   || nonDetail.find(m => m.is_primary)
+                   || nonDetail[0];
+  const backImg  = nonDetail.find(m => roleOf(m) === 'back')
+                   || nonDetail.find(m => !roleOf(m) && m.url !== frontImg?.url)
+                   || null;
+  const hasFlip  = !!backImg && !!frontImg;
+  const img = frontImg?.url || p.primaryImage || '';
 
   return `
     <article class="product-card" data-slug="${p.slug}" role="article">
       <a href="${pageUrl(`product/?slug=${p.slug}`)}" class="product-card-image" tabindex="-1" aria-hidden="true">
-        <img src="${img}" alt="${p.primaryAlt || p.name}" loading="lazy" width="400" height="533"
-          onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22400%22 height=%22533%22%3E%3Crect width=%22400%22 height=%22533%22 fill=%22%23161616%22/%3E%3Ctext x=%2250%25%22 y=%2250%25%22 text-anchor=%22middle%22 dominant-baseline=%22middle%22 fill=%22%23525252%22 font-size=%2214%22 font-family=%22system-ui%22%3Ecent%3C/text%3E%3C/svg%3E'">
+        ${hasFlip ? `
+          <div class="pci-flip">
+            <div class="pci-front">
+              <img src="${frontImg.url}" alt="${frontImg.alt || p.name}" loading="eager" width="400" height="533"
+                onerror="this.src='${placeholder}'">
+            </div>
+            <div class="pci-back">
+              <img src="${backImg.url}" alt="${backImg.alt || p.name}" loading="lazy" width="400" height="533"
+                onerror="this.src='${placeholder}'">
+            </div>
+          </div>
+        ` : `
+          <img src="${img}" alt="${p.primaryAlt || p.name}" loading="lazy" width="400" height="533"
+            onerror="this.src='${placeholder}'">
+        `}
         <button class="quick-view-btn" data-id="${p.id}" aria-label="Quick view ${p.name}">Quick View</button>
         <button class="wishlist-btn ${wishlisted ? 'active' : ''}" data-id="${p.id}" aria-label="Add to wishlist" aria-pressed="${wishlisted}">
           ${wishlisted ? '♥' : '♡'}
