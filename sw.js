@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'cent-v4';
+const CACHE_VERSION = 'cent-v16';
 
 // Base path this worker is scoped to — '/' locally, '/cent-brand/' on GitHub Pages
 const BASE = new URL(self.registration.scope).pathname;
@@ -14,6 +14,7 @@ const STATIC_ASSETS = [
   `${BASE}css/nav.css`,
   `${BASE}css/footer.css`,
   `${BASE}products/`,
+  `${BASE}css/rack.css`,
   `${BASE}cart/`,
   `${BASE}account/`,
   `${BASE}order-tracking/`,
@@ -86,7 +87,10 @@ self.addEventListener('fetch', (e) => {
 async function cacheFirst(request, cacheName = CACHE_VERSION) {
   const cache = await caches.open(cacheName);
   const cached = await cache.match(request);
-  if (cached) return cached;
+  // An <img> load caches an opaque (no-cors) response. Serving that to a CORS
+  // fetch — e.g. the rack's garment cut-out reading pixels — fails, so refetch
+  // and store the CORS response, which also works for later <img> loads.
+  if (cached && !(cached.type === 'opaque' && request.mode === 'cors')) return cached;
   try {
     const response = await fetch(request);
     if (response.ok) cache.put(request, response.clone());

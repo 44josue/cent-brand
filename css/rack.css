@@ -1,0 +1,932 @@
+/* ══════════════════════════════════════════════════════════════════════════
+   THE RACK — virtual clothing rack, garment inspector and split detail view.
+   Uses only tokens from tokens.css so it follows dark/light theme.
+   ══════════════════════════════════════════════════════════════════════════ */
+
+/* The rack sits on the home page, right under the hero. */
+.rack-home { position: relative; border-top: 1px solid var(--border); }
+.rack-home .rack-stage { scroll-margin-top: var(--nav-height); }
+
+.rack-stage {
+  /* --gw = garment width; everything on the rack scales from it.
+     --gw-base is the full size (limited by screen height so rod + garment +
+     caption fit between the top bar and the ticker). --rack-scale is set by
+     rack.js to shrink everything when many pieces share the rail. A compact
+     embed (e.g. a home-page preview) only needs to override --gw-base. */
+  /* Width-led on landscape screens, height-led on tall portrait ones (tablets). */
+  --gw-base: min(clamp(170px, max(22vw, 26svh), 340px), calc(100svh - var(--nav-height) - 300px));
+  --gw: calc(var(--gw-base) * var(--rack-scale, 1));
+  --gh: var(--gw);                 /* garment box height */
+  --topbar-h: 60px;
+  --marquee-h: 38px;
+  --caption-h: 120px;
+  /* Centre the whole composition (rod → garment → caption) vertically between
+     the top bar and the ticker. 22px = rod centre → garment box top. */
+  /* Capped so smaller garments don't leave the rail floating on long poles. */
+  --rod-y: calc(var(--topbar-h) + clamp(12px,
+    (100svh - var(--nav-height) - var(--topbar-h) - var(--marquee-h) - 22px - var(--gh) - var(--space-6) - var(--caption-h)) / 2,
+    14svh));
+  --hook-h: 36px;                  /* hook svg height; loop centre sits 10px from its top */
+  --garment-top: 32px;             /* garment box top, from the item top (= hanger bar top) */
+  --hanger-wood: #8a5a35;
+  --hanger-wood-light: #b07a4c;
+  --hanger-metal: #a9a9a9;
+  --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-swap: cubic-bezier(0.65, 0, 0.35, 1);
+  --slide: 760ms;
+
+  position: relative;
+  height: calc(100svh - var(--nav-height));
+  min-height: 540px;
+  overflow: hidden;
+  background: var(--bg-base);
+  outline: none;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: pan-y;
+}
+
+/* ── TOP BAR ───────────────────────────────────────────────────────────── */
+.rack-topbar {
+  position: absolute;
+  inset: 0 0 auto 0;
+  height: var(--topbar-h);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 var(--space-6);
+  z-index: 300;
+}
+.rack-meta { display: flex; align-items: center; gap: var(--space-3); }
+
+/* Site .btn-secondary, pill-shaped like the rack's other controls, with a
+   44px tap target and solid surface so they read on both themes. */
+.rack-topbtn {
+  min-height: 44px;
+  border-radius: var(--radius-full);
+  padding: 0 var(--space-5);
+  gap: var(--space-2);
+  background: var(--bg-surface);
+  border-color: var(--border);
+  color: var(--text-primary);
+  font-size: var(--text-xs);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+.rack-topbtn:hover { background: var(--bg-hover); border-color: var(--border-focus); }
+.rack-topbtn:active { transform: scale(0.97); }
+.rack-topbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rack-topbtn svg { flex-shrink: 0; width: 16px; height: 16px; }
+
+/* Close is the way back to the full rail — make it the obvious one. */
+.rack-close {
+  background: var(--text-primary);
+  border-color: var(--text-primary);
+  color: var(--bg-base);
+}
+.rack-close:hover { background: var(--text-secondary); border-color: var(--text-secondary); }
+/* Esc only means something with a keyboard */
+@media (hover: none), (max-width: 767px) { .rack-close kbd { display: none; } }
+.rack-close kbd {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  border: 1px solid currentColor;
+  opacity: 0.6;
+}
+
+.rack-counter {
+  font-family: var(--font-mono);
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  letter-spacing: 0.05em;
+}
+/* A quiet chip (not a button): solid background so the rack's ceiling
+   drop never runs through the text. */
+.rack-hint {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-full);
+  background: var(--bg-base);
+  border: 1px dashed var(--border);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+.rack-hint svg { width: 14px; height: 14px; flex-shrink: 0; }
+
+.rack-close { display: none; }
+.rack-stage[data-view="inspect"] .rack-close { display: inline-flex; animation: rack-text-in 360ms var(--ease-out); }
+.rack-stage[data-view="inspect"] .rack-hint { display: none; }
+
+/* ── RAIL: chrome rod on two ceiling drops ─────────────────────────────── */
+.rack-rail {
+  position: absolute;
+  left: 7%;
+  right: 7%;
+  top: 0;
+  height: calc(var(--rod-y) + 6px);
+  z-index: 1;
+  pointer-events: none;
+}
+.rack-rod {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(var(--rod-y) - 5px);
+  height: 10px;
+  border-radius: var(--radius-full);
+  /* brushed chrome: bright top highlight, dark underside */
+  background: linear-gradient(to bottom,
+    #f4f4f4 0%, #c9c9c9 22%, #fdfdfd 38%, #a6a6a6 62%, #6e6e6e 86%, #4c4c4c 100%);
+  box-shadow:
+    0 8px 14px -6px rgba(0, 0, 0, 0.45),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.25);
+}
+/* finials */
+.rack-rod::before,
+.rack-rod::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  width: 16px;
+  height: 16px;
+  margin-top: -8px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #ffffff 0%, #cfcfcf 30%, #7d7d7d 75%, #555 100%);
+  box-shadow: 0 3px 6px rgba(0, 0, 0, 0.35);
+}
+.rack-rod::before { left: -10px; }
+.rack-rod::after  { right: -10px; }
+
+/* ceiling drops with flanges */
+.rack-drop {
+  position: absolute;
+  top: 0;
+  width: 6px;
+  height: calc(var(--rod-y) - 2px);
+  margin-left: -3px;
+  background: linear-gradient(to right, #6e6e6e, #e9e9e9 40%, #a6a6a6 70%, #5a5a5a);
+}
+.rack-drop::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 50%;
+  width: 26px;
+  height: 6px;
+  margin-left: -13px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(to bottom, #8a8a8a, #cfcfcf 60%, #7a7a7a);
+}
+.rack-drop--l { left: 12%; }
+.rack-drop--r { left: 88%; }
+
+/* ── TRACK + ITEMS ─────────────────────────────────────────────────────── */
+.rack-track {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+}
+
+/* Item top is 10px above the rod centre = the hook loop's centre. Every
+   transform pivots there, so all hooks share one Y on the rod. */
+.rack-item {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--rod-y) - 10px);
+  width: var(--gw);
+  margin-left: calc(var(--gw) / -2);
+  transform-style: preserve-3d;
+  transform-origin: 50% 10px;
+  transition:
+    transform var(--slide) var(--ease-out),
+    opacity 500ms ease,
+    filter 500ms ease;
+  cursor: pointer;
+  will-change: transform;
+  -webkit-tap-highlight-color: transparent;
+}
+.rack-item:focus-visible { outline: none; }
+.rack-item:focus-visible .rack-face--front { outline: 2px solid var(--accent); outline-offset: 6px; border-radius: var(--radius); }
+
+.rack-swing {
+  position: relative;
+  transform-style: preserve-3d;
+  transform-origin: 50% 10px;
+}
+.rack-swing.is-swinging { animation: rack-swing 1.8s var(--ease-out); }
+@keyframes rack-swing {
+  0%   { transform: rotateZ(0); }
+  22%  { transform: rotateZ(2.2deg); }
+  48%  { transform: rotateZ(-1.3deg); }
+  72%  { transform: rotateZ(0.5deg); }
+  100% { transform: rotateZ(0); }
+}
+
+/* Short metal hook, curled over the rod */
+.rack-hook {
+  display: block;
+  width: 28px;
+  height: var(--hook-h);
+  margin: 0 auto;
+  overflow: visible;
+  fill: none;
+  stroke: var(--hanger-metal);
+  stroke-width: 2.5px;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  position: relative;
+}
+
+/* ── HANGER FIT ────────────────────────────────────────────────────────
+   Each cut-out carries --aspect (w/h) and --shoulder (how far down its shoulder
+   line sits at ±21% of its width, measured in garment-cutout.js). The bar is
+   42% of the front garment's displayed width, so its tips land exactly on that
+   shoulder line; each garment is then lifted so its shoulders rest on the tips.
+   Result: the bar is hidden inside the shirt and only the hook + crown show at
+   the neckline, for boxy tees and slim long-sleeves alike. */
+.rack-item {
+  --front-dw: min(var(--gw), calc(var(--gh) * var(--item-aspect, 1.25)));
+  --front-dh: calc(var(--front-dw) / var(--item-aspect, 1.25));
+  /* side profile = shoulder line → hem of the front garment */
+  --side-h: calc(var(--front-dh) * (1 - var(--item-shoulder, 0.06)));
+}
+/* A real Side photo: hang it at least as long as a typical tee so a wide,
+   short front shot doesn't shrink it (must match SIDE_PHOTO_MIN_H in rack.js). */
+.rack-item.has-side-photo {
+  --side-h: calc(max(var(--front-dh), var(--gh) * 0.95) * (1 - var(--item-shoulder, 0.06)));
+  --bar-w: calc(var(--front-dw) * 0.42);
+  --bar-h: calc(var(--bar-w) * 34 / 180);
+  /* Only the visible garment takes taps — the boxes overlap on a packed rail. */
+  pointer-events: none;
+}
+.rack-item .rack-layer img { pointer-events: auto; }
+.rack-item.is-active .rack-face--side .rack-layer img,
+.rack-item.is-side .rack-flip .rack-layer img { pointer-events: none; }
+
+/* Contoured wooden shoulder bar, BEHIND the garment (translateZ(-1px)) */
+.rack-bar {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  width: var(--bar-w);
+  height: var(--bar-h);
+  transform: translateX(-50%) translateZ(-1px);
+  overflow: visible;
+}
+.rack-bar-wood {
+  fill: var(--hanger-wood);
+  stroke: color-mix(in srgb, var(--hanger-wood) 70%, #000);
+  stroke-width: 0.75;
+  vector-effect: non-scaling-stroke;
+}
+.rack-bar-shine {
+  fill: none;
+  stroke: var(--hanger-wood-light);
+  stroke-width: 1.25;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+  opacity: 0.8;
+}
+.rack-bar-ferrule { fill: var(--hanger-metal); }
+
+/* Everything under the hook turns: 0° = facing front, 90° = shoulder to the
+   viewer. The hook stays outside so it keeps facing you on every piece. */
+.rack-turn {
+  position: relative;
+  margin-top: calc(var(--garment-top) - var(--hook-h));
+  transform-style: preserve-3d;
+  transform-origin: 50% 0;
+  transition: transform var(--slide) var(--ease-out);
+}
+
+.rack-flip {
+  position: relative;
+  width: 100%;
+  height: var(--gh);
+  transform-style: preserve-3d;
+  transition: transform 900ms var(--ease-out);
+}
+.rack-flip.is-flipped { transform: rotateY(180deg); }
+
+.rack-face {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.rack-face--back { transform: rotateY(180deg); }
+/* Side profile: a plane at exactly 90° to the front, so a piece turned 90°
+   shows it square-on. It fades out as the piece swings forward and back in
+   once it has turned away. */
+.rack-face--side {
+  transform: rotateY(-90deg);
+  opacity: 1;
+  transition: opacity 260ms ease 300ms;
+}
+/* Profile height = front garment's shoulder→hem; its top sits on the same
+   shoulder line the front garments rest on (bar-h × 0.72 into the face). */
+.rack-item .rack-face--side .rack-layer:not(.is-raw) img {
+  top: calc(var(--bar-h) * 0.72 - 1px);
+  height: var(--side-h);
+  width: calc(var(--side-h) * var(--aspect, 0.3));
+  /* collar (--neck across the width) sits right under the hook */
+  margin-left: calc(var(--side-h) * var(--aspect, 0.3) * var(--neck, 0.5) * -1);
+  filter: drop-shadow(0 14px 18px rgba(0, 0, 0, 0.3));
+}
+/* The hanger seen edge-on: a short wooden neck from the hook into the collar */
+.rack-side-neck {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  z-index: 1;                      /* in front of the collar's back edge */
+  width: 14px;
+  margin-left: -7px;
+  height: calc(var(--bar-h) * 0.72 + 4px);
+  background: linear-gradient(to right, #5e3c22, var(--hanger-wood-light) 45%, var(--hanger-wood) 70%, #4e3019);
+  clip-path: polygon(32% 0, 68% 0, 100% 100%, 0 100%);
+  border-radius: 2px;
+}
+.rack-item.is-raw-item .rack-side-neck { display: none; }
+.rack-item.is-active .rack-face--side { opacity: 0; transition-delay: 0s; }
+.rack-item.no-profile .rack-face--side { display: none; }
+
+/* Garment layer: transparent cut-out only — no box, border or background.
+   The drop-shadow follows the silhouette. */
+.rack-layer {
+  position: absolute;
+  inset: 0;
+  background: transparent;
+}
+.rack-layer img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: 50% 0;
+  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.28));
+  pointer-events: none;
+  -webkit-user-drag: none;
+}
+
+/* Fitted geometry shared by the garment, its wipe sheen, volume and shading */
+.rack-item .rack-layer:not(.is-raw),
+.rack-item .rack-wipe-sheen {
+  --dw: min(var(--gw), calc(var(--gh) * var(--aspect, 1)));
+  --dh: calc(var(--dw) / var(--aspect, 1));
+  --fit-top: calc(var(--bar-h) * 0.72 - var(--shoulder, 0) * var(--dh));
+}
+.rack-item .rack-layer:not(.is-raw) img,
+.rack-item .rack-wipe-sheen {
+  position: absolute;
+  left: 50%;
+  top: var(--fit-top);
+  width: var(--dw);
+  height: var(--dh);
+  margin-left: calc(var(--dw) / -2);
+}
+
+/* Fallback when a photo couldn't be keyed (busy backdrop or blocked CORS):
+   feather the photo's edges away instead of showing a hard rectangle, and drop
+   the shoulder bar since the shoulders can't be located. */
+.rack-layer.is-raw img {
+  object-position: 50% 30%;
+  filter: none;
+  -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 48%, #000 70%, transparent 100%);
+          mask-image: radial-gradient(ellipse 50% 50% at 50% 48%, #000 70%, transparent 100%);
+}
+.rack-item.is-raw-item .rack-bar { display: none; }
+
+.rack-layer.is-arriving { animation: rack-arrive 600ms var(--ease-out); }
+@keyframes rack-arrive { from { opacity: 0; transform: translateY(-6px); } }
+
+/* Nothing picked yet: title + hint only, no CTA */
+.rack-stage.is-browsing .rack-caption-rack { visibility: hidden; }
+
+/* ── SIDE PIECES ───────────────────────────────────────────────────────
+   Slow idle sway, out of step per piece, so they hang rather than sit pinned. */
+.rack-item:not(.is-active) .rack-swing:not(.is-swinging) {
+  animation: rack-idle 7s ease-in-out infinite;
+  animation-delay: var(--idle-delay, 0s);
+}
+@keyframes rack-idle {
+  0%, 100% { transform: rotateZ(-0.6deg); }
+  50%      { transform: rotateZ(0.6deg); }
+}
+
+/* Sheen riding the wipe's leading edge, masked to the garment silhouette so it
+   never paints across the hanger or background. */
+.rack-wipe-sheen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: linear-gradient(to bottom,
+    transparent 48.6%,
+    color-mix(in srgb, var(--accent) 75%, transparent) 50%,
+    transparent 50.25%) no-repeat;
+  background-size: 100% 300%;
+  background-position: 50% 75%;
+  -webkit-mask: var(--sil) center / 100% 100% no-repeat;
+          mask: var(--sil) center / 100% 100% no-repeat;
+  opacity: 0.7;
+}
+
+.rack-item.is-dimmed {
+  opacity: 0.22;
+  filter: blur(7px) grayscale(0.4);
+  pointer-events: none;
+}
+
+/* loading silhouettes */
+.rack-skeleton {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--rod-y) + 30px);
+  transform: translateX(-50%);
+  display: flex;
+  align-items: flex-start;
+  gap: calc(var(--gw) * 0.08);
+}
+.rack-skeleton i {
+  display: block;
+  width: calc(var(--gw) * 0.18);
+  height: calc(var(--gw) * 0.9);
+  border-radius: var(--radius);
+  background: var(--bg-card);
+  animation: rack-pulse 1.4s ease-in-out infinite;
+}
+.rack-skeleton i:nth-child(3) { width: calc(var(--gw) * 0.75); }
+.rack-skeleton i:nth-child(2), .rack-skeleton i:nth-child(4) { animation-delay: 0.15s; }
+@keyframes rack-pulse { 50% { opacity: 0.45; } }
+
+/* ── CAPTION ───────────────────────────────────────────────────────────── */
+.rack-caption {
+  position: absolute;
+  left: 50%;
+  top: calc(var(--rod-y) + 22px + var(--gh) + var(--space-6));
+  transform: translateX(-50%);
+  width: min(92%, 560px);
+  text-align: center;
+  z-index: 200;
+  transition: transform var(--slide) var(--ease-out);
+}
+.rack-stage[data-view="inspect"] .rack-caption { transform: translateX(-50%) translateY(calc(var(--gh) * 0.04)); }
+
+.rack-name {
+  font-family: var(--font-logo);
+  font-weight: 400;
+  font-size: clamp(1.75rem, 3.4vw, 2.75rem);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-transform: uppercase;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.rack-name.is-changing { animation: rack-text-in 520ms var(--ease-out); }
+@keyframes rack-text-in {
+  from { opacity: 0; transform: translateY(8px); filter: blur(4px); }
+  to   { opacity: 1; transform: none; filter: none; }
+}
+.rack-sub {
+  margin-top: var(--space-1);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  line-height: 1.6;
+}
+
+.rack-caption-rack,
+.rack-caption-inspect { margin-top: var(--space-4); }
+.rack-caption-inspect { display: none; flex-direction: column; align-items: center; gap: var(--space-3); }
+.rack-stage[data-view="inspect"] .rack-caption-rack { display: none; }
+.rack-stage[data-view="inspect"] .rack-caption-inspect { display: flex; animation: rack-text-in 420ms var(--ease-out); }
+.rack-stage[data-view="loading"] .rack-caption-rack,
+.rack-stage[data-view="empty"] .rack-caption-rack { visibility: hidden; }
+
+.rack-cta {
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-size: var(--text-xs);
+  border-radius: var(--radius-full);
+  padding: 0.6rem var(--space-5);
+}
+
+/* FRONT | BACK segmented pill — mirrors .size-btn selected/unselected states */
+.rack-segment {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-full);
+  background: var(--bg-input);
+}
+.rack-segment-btn {
+  min-width: 72px;
+  padding: 0.4rem var(--space-4);
+  border: 0;
+  border-radius: var(--radius-full);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+  transition: background var(--transition), color var(--transition);
+}
+.rack-segment-btn:hover:not(:disabled) { color: var(--text-primary); }
+.rack-segment-btn.is-on { background: var(--accent); color: var(--text-inverse); }
+.rack-segment-btn:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.rack-buy-link {
+  background: none;
+  border: 0;
+  padding: var(--space-1) 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  border-bottom: 1px solid var(--border-focus);
+  cursor: pointer;
+  transition: color var(--transition), border-color var(--transition);
+}
+.rack-buy-link:hover { color: var(--text-primary); border-color: var(--text-primary); }
+
+/* ── ARROWS ────────────────────────────────────────────────────────────── */
+.rack-arrow {
+  position: absolute;
+  top: calc(var(--rod-y) + 22px + var(--gh) * 0.4);
+  width: 44px;
+  height: 44px;
+  margin-top: -22px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  z-index: 250;
+  transition: color var(--transition), border-color var(--transition), transform var(--transition), opacity var(--transition);
+}
+.rack-arrow svg { width: 18px; height: 18px; }
+.rack-arrow:hover { color: var(--text-primary); border-color: var(--border-focus); }
+.rack-arrow:active { transform: scale(0.94); }
+.rack-arrow--prev { left: var(--space-6); }
+.rack-arrow--next { right: var(--space-6); }
+.rack-stage[data-view="loading"] .rack-arrow,
+.rack-stage[data-view="empty"] .rack-arrow,
+.rack-stage.is-single .rack-arrow { opacity: 0; pointer-events: none; }
+
+/* ── HANGING COLOUR TAGS ───────────────────────────────────────────────── */
+.rack-tags {
+  --tag-w: 34px;
+  position: absolute;
+  top: calc(var(--rod-y) + 6px);
+  left: 70%; /* overwritten by layout(): just outside the active garment's sleeve */
+  display: flex;
+  gap: 10px;
+  z-index: 150;
+  pointer-events: none;
+}
+.rack-stage[data-view="inspect"] .rack-tags { pointer-events: auto; }
+
+.rack-tag {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: var(--tag-w);
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  transform-origin: 50% 0;
+  opacity: 0;
+  transform: translateY(-24px) rotate(-6deg);
+  transition: opacity 380ms ease, transform 620ms var(--ease-out);
+  transition-delay: calc(var(--i) * 70ms);
+}
+.rack-stage[data-view="inspect"] .rack-tag { opacity: 1; transform: none; }
+.rack-stage[data-view="inspect"] .rack-tag.is-on { animation: rack-tag-sway 1.6s var(--ease-out); }
+@keyframes rack-tag-sway {
+  25% { transform: rotate(5deg); }
+  55% { transform: rotate(-3deg); }
+  80% { transform: rotate(1deg); }
+}
+
+.rack-tag-string {
+  width: 1px;
+  height: var(--drop);
+  background: var(--border-focus);
+}
+.rack-tag-card {
+  position: relative;
+  width: var(--tag-w);
+  height: 92px;
+  border-radius: 3px;
+  background: var(--tag-bg, var(--bg-card));
+  color: var(--tag-ink, var(--text-primary));
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 8px;
+  transition: transform var(--transition), box-shadow var(--transition);
+}
+.rack-tag:hover .rack-tag-card { transform: translateY(2px); }
+.rack-tag.is-on .rack-tag-card { outline: 2px solid var(--accent); outline-offset: 2px; }
+.rack-tag:focus-visible { outline: none; }
+.rack-tag:focus-visible .rack-tag-card { outline: 2px dashed var(--accent); outline-offset: 3px; }
+.rack-tag.is-oos .rack-tag-card { opacity: 0.55; }
+.rack-tag-hole {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--bg-base);
+  border: 1px solid var(--border-focus);
+  flex-shrink: 0;
+}
+.rack-tag-text {
+  margin-top: 8px;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  overflow: hidden;
+  max-height: 68px;
+}
+
+/* ── MARQUEE ───────────────────────────────────────────────────────────── */
+.rack-marquee {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: var(--marquee-h);
+  background: var(--accent);
+  color: var(--text-inverse);
+  overflow: hidden;
+  z-index: 260;
+  display: flex;
+  align-items: center;
+}
+.rack-marquee-track {
+  display: flex;
+  flex-shrink: 0;
+  white-space: nowrap;
+  animation: rack-marquee 38s linear infinite;
+  will-change: transform;
+}
+.rack-marquee-track span {
+  font-size: var(--text-xs);
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  padding: 0 var(--space-4);
+}
+.rack-marquee-track span::after { content: '•'; margin-left: var(--space-8); opacity: 0.6; }
+@keyframes rack-marquee { to { transform: translateX(-50%); } }
+
+/* ── EMPTY / ERROR ─────────────────────────────────────────────────────── */
+.rack-message {
+  position: absolute;
+  left: 50%;
+  top: 45%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  width: min(90%, 420px);
+}
+.rack-message h2 { font-size: var(--text-2xl); margin-bottom: var(--space-2); }
+.rack-message .btn { margin-top: var(--space-4); }
+
+/* ══ STAGE 3 — SPLIT DETAIL ═════════════════════════════════════════════ */
+.rack-detail {
+  position: fixed;
+  inset: var(--nav-height) 0 0 0;
+  z-index: 450;              /* under the navbar (500) so cart/account stay reachable */
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: var(--bg-base);
+  visibility: hidden;
+  transition: visibility 0s linear 600ms;
+}
+.rack-detail.is-open { visibility: visible; transition-delay: 0s; }
+
+.rack-detail-media {
+  position: relative;
+  background: var(--bg-card);
+  overflow: hidden;
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 700ms var(--ease-swap);
+}
+.rack-detail-info {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-12) clamp(var(--space-6), 5vw, var(--space-16)) var(--space-16);
+  opacity: 0;
+  transform: translateX(32px);
+  transition: opacity 450ms ease 150ms, transform 650ms var(--ease-out) 150ms;
+}
+.rack-detail.is-open .rack-detail-media { clip-path: inset(0 0 0 0); }
+.rack-detail.is-open .rack-detail-info { opacity: 1; transform: none; }
+
+.rack-detail-face {
+  position: absolute;
+  inset: var(--space-12) var(--space-8) var(--space-20);
+}
+.rack-detail-face .rack-layer img { object-fit: contain; object-position: 50% 50%; }
+.rack-detail.is-open .rack-detail-face { animation: rack-zoom-in 900ms var(--ease-out); }
+@keyframes rack-zoom-in { from { transform: scale(0.88); opacity: 0.4; } }
+
+.rack-detail-views {
+  position: absolute;
+  left: 50%;
+  bottom: var(--space-6);
+  transform: translateX(-50%);
+  display: flex;
+  gap: var(--space-2);
+}
+.rack-detail-thumb {
+  width: 56px;
+  height: 56px;
+  padding: 4px;
+  border-radius: var(--radius);
+  border: 2px solid transparent;
+  background: var(--bg-surface);
+  cursor: pointer;
+  transition: border-color var(--transition);
+}
+.rack-detail-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.rack-detail-thumb.is-on { border-color: var(--accent); }
+
+.rack-back-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-bottom: var(--space-8);
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color var(--transition);
+}
+.rack-back-link:hover { color: var(--text-primary); }
+
+.rack-eyebrow {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: var(--space-2);
+}
+.rack-detail-title {
+  font-size: var(--text-3xl);
+  line-height: 1.1;
+  margin-bottom: var(--space-2);
+}
+.rack-detail-price {
+  font-size: var(--text-2xl);
+  font-weight: 800;
+  margin-bottom: var(--space-6);
+  padding-bottom: var(--space-6);
+  border-bottom: 1px solid var(--border);
+}
+
+.rack-picker { margin-bottom: var(--space-6); }
+.rack-picker .picker-label {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  margin-bottom: var(--space-3);
+  display: flex;
+  gap: var(--space-2);
+}
+.rack-picker .picker-label span { font-weight: 500; letter-spacing: 0.04em; text-transform: none; color: var(--text-muted); }
+
+.rack-color-blocks,
+.rack-size-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(96px, 1fr));
+  gap: var(--space-2);
+}
+.rack-size-grid { grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); }
+.rack-color-blocks .size-btn,
+.rack-size-grid .size-btn { width: 100%; gap: var(--space-2); }
+.rack-dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  border: 1px solid var(--border-focus);
+  flex-shrink: 0;
+}
+
+.rack-stock {
+  font-size: var(--text-sm);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--bg-hover);
+  margin-bottom: var(--space-6);
+}
+
+.rack-detail-actions {
+  display: flex;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+.rack-detail-actions .qty-stepper button,
+.rack-detail-actions .qty-stepper input { height: 48px; }
+.rack-detail-actions .btn { flex: 1; }
+
+.rack-detail-desc {
+  margin-top: var(--space-8);
+  padding-top: var(--space-6);
+  border-top: 1px solid var(--border);
+  font-size: var(--text-sm);
+}
+.rack-detail-desc p { margin-bottom: var(--space-3); }
+.rack-detail-desc ul,
+.rack-specs {
+  list-style: disc;
+  padding-left: var(--space-5);
+  color: var(--text-secondary);
+  font-size: var(--text-sm);
+  line-height: 1.9;
+}
+.rack-specs { margin-top: var(--space-4); }
+.rack-specs strong { font-weight: 600; }
+.rack-full-link {
+  display: inline-block;
+  margin-top: var(--space-6);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  text-decoration: none;
+  border-bottom: 1px solid var(--border-focus);
+}
+.rack-full-link:hover { color: var(--text-primary); border-color: var(--text-primary); }
+
+/* ── RESPONSIVE ────────────────────────────────────────────────────────── */
+@media (max-width: 767px) {
+  .rack-stage {
+    --gw-base: min(62vw, calc(100svh - var(--nav-height) - 300px));
+    --topbar-h: 52px;
+    --caption-h: 128px;
+  }
+  .rack-topbar { padding: 0 var(--space-4); }
+  .rack-topbtn { padding: 0.45rem var(--space-3); }
+  .rack-rail { left: 5%; right: 5%; }
+  .rack-hint { display: none; }
+  /* Phones swipe; side arrows would sit on top of the garments and tags. */
+  .rack-arrow { display: none; }
+  .rack-tags { --tag-w: 28px; gap: 6px; }
+  .rack-tag-card { height: 76px; }
+  .rack-tag-text { font-size: 8px; max-height: 54px; }
+
+  .rack-detail { grid-template-columns: 1fr; grid-template-rows: 44svh 1fr; }
+  .rack-detail-media { clip-path: inset(0 0 100% 0); }
+  .rack-detail-face { inset: var(--space-4) var(--space-4) var(--space-16); }
+  .rack-detail-views { bottom: var(--space-3); }
+  .rack-detail-thumb { width: 44px; height: 44px; }
+  .rack-detail-info { padding: var(--space-6) var(--space-4) var(--space-12); transform: translateY(24px); }
+  .rack-back-link { margin-bottom: var(--space-4); }
+  .rack-detail-title { font-size: var(--text-2xl); }
+  .rack-detail-actions { flex-wrap: wrap; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .rack-stage { --slide: 1ms; }
+  .rack-item, .rack-flip, .rack-tag, .rack-caption,
+  .rack-detail-media, .rack-detail-info { transition-duration: 1ms !important; transition-delay: 0s !important; }
+  .rack-swing.is-swinging, .rack-tag.is-on, .rack-name.is-changing,
+  .rack-detail.is-open .rack-detail-face { animation: none !important; }
+  .rack-marquee-track { animation-duration: 120s; }
+}

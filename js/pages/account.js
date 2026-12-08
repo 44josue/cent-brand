@@ -5,7 +5,8 @@ import { getOrdersByCustomer, callEdge } from '../lib/api.js';
 import { supabase } from '../lib/supabase.js';
 import { formatRWF, formatDate, modal, toast, statusBadge, shortToken, initTheme, initPasswordToggles, confirmDialog } from '../lib/utils.js';
 import { updateCartBadges } from '../lib/cart.js';
-import { pageUrl } from '../lib/paths.js';
+import { pageUrl, resolveMediaUrl } from '../lib/paths.js';
+import { roleOf } from '../lib/media-roles.js';
 
 initTheme();
 renderNav();
@@ -433,14 +434,22 @@ function renderWishlist(items) {
     <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:var(--space-4);margin-top:var(--space-4)">
       ${items.map(p => {
         const variants = (p.product_variants || []).filter(v => v.is_active);
-        const media = [...(p.product_media || [])].sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
-        const img = media.find(m => m.is_primary) || media[0];
+        const media = [...(p.product_media || [])].map(m => ({ ...m, url: resolveMediaUrl(m.url) })).sort((a, b) => (a.sort_order || 0) - (b.sort_order || 0));
         const minPrice = variants.length ? Math.min(...variants.map(v => v.price_cents)) : null;
+        const imgs = media.filter(m => !m.url?.match(/\.(mp4|webm|mov)$/i) && roleOf(m) !== 'detail');
+        const front = imgs.find(m => roleOf(m) === 'front') || imgs.find(m => m.is_primary) || imgs[0];
+        const back  = imgs.find(m => roleOf(m) === 'back') || imgs.find(m => !roleOf(m) && m.url !== front?.url) || null;
+        const flip  = !!back && !!front;
+        const ph = `data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22400%22%3E%3Crect width=%22300%22 height=%22400%22 fill=%22%23161616%22/%3E%3C/svg%3E`;
         return `
           <a href="${pageUrl('product/')}?slug=${p.slug}" class="product-card" style="text-decoration:none">
             <div class="product-card-image">
-              <img src="${img?.url || ''}" alt="${p.name}" loading="lazy" width="300" height="400"
-                onerror="this.src='data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 width=%22300%22 height=%22400%22%3E%3Crect width=%22300%22 height=%22400%22 fill=%22%23161616%22/%3E%3C/svg%3E'">
+              ${flip ? `
+                <div class="pci-flip">
+                  <div class="pci-front"><img src="${front.url}" alt="${p.name}" loading="lazy" width="300" height="400" onerror="this.src='${ph}'"></div>
+                  <div class="pci-back"><img src="${back.url}" alt="${p.name}" loading="lazy" width="300" height="400" onerror="this.src='${ph}'"></div>
+                </div>
+              ` : `<img src="${front?.url || ph}" alt="${p.name}" loading="lazy" width="300" height="400" onerror="this.src='${ph}'">`}
             </div>
             <div class="product-card-body">
               <div class="product-card-name">${p.name}</div>
