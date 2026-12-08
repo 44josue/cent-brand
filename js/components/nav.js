@@ -138,6 +138,13 @@ export async function renderNav() {
   updateCartBadgesAsync();
   loadAuthState();
 
+  // Prefetch shop products on hover so the shop page loads instantly
+  navPlaceholder.querySelectorAll('a[href*="products/"]').forEach(link => {
+    link.addEventListener('mouseenter', () => {
+      import('../lib/api.js').then(({ prefetchProducts }) => prefetchProducts()).catch(() => {});
+    }, { once: true });
+  });
+
   // Theme
   document.getElementById('theme-btn')?.addEventListener('click', () => { toggleTheme(); updateThemeIcon(); });
   document.getElementById('mobile-theme-btn')?.addEventListener('click', () => { toggleTheme(); updateThemeIcon(); });

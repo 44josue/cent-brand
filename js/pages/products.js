@@ -29,8 +29,11 @@ const state = {
 
 selectedSizes = [...state.sizes];
 
+let getShopPrefetchCache, setShopPrefetchCache;
+
 Promise.all([import('../lib/api.js'), import('../lib/cart.js')]).then(([api, cart]) => {
-  ({ getProducts, getCategories, getCollections, getCollaborators, getAvailableSizes } = api);
+  ({ getProducts, getCategories, getCollections, getCollaborators, getAvailableSizes,
+     getShopPrefetchCache, setShopPrefetchCache } = api);
   ({ updateCartBadges } = cart);
   updateCartBadges();
   init();
@@ -176,6 +179,27 @@ async function loadProducts(page = 1, { syncUrl = true } = {}) {
     return;
   }
 
+  // Persistent stale-while-revalidate: check localStorage for the default listing
+  // so repeat visitors (even in a new tab) see products instantly.
+  const isDefaultView = page === 1 && !state.category && !state.collection && !state.collab
+    && state.sort === 'newest' && !state.inStockOnly && !selectedSizes.length
+    && !state.priceMin && !state.priceMax;
+
+  if (isDefaultView && getShopPrefetchCache) {
+    const prefetched = getShopPrefetchCache();
+    if (prefetched) {
+      totalProducts = prefetched.length;
+      currentPage = page;
+      renderProductsGrid(prefetched, page);
+      cacheSet(queryKey, { products: prefetched, total: prefetched.length });
+      // Silently refresh cache in background
+      getProducts({ sort: 'newest', limit: LIMIT, offset: 0 })
+        .then(fresh => setShopPrefetchCache(fresh))
+        .catch(() => {});
+      return;
+    }
+  }
+
   grid.innerHTML = Array(6).fill('<div class="skeleton skeleton-card"></div>').join('');
   if (countEl) countEl.textContent = 'Loading...';
 
@@ -194,9 +218,10 @@ async function loadProducts(page = 1, { syncUrl = true } = {}) {
       offset,
     });
 
-    totalProducts = products.length; // We'll use this for pagination
+    totalProducts = products.length;
     currentPage = page;
     cacheSet(queryKey, { products, total: totalProducts });
+    if (isDefaultView && setShopPrefetchCache) setShopPrefetchCache(products);
     renderProductsGrid(products, page);
   } catch (err) {
     console.error('loadProducts:', err);
@@ -224,13 +249,13 @@ function renderProductsGrid(products, page) {
     return;
   }
 
-  grid.innerHTML = products.map(productCard).join('');
+  grid.innerHTML = products.map((p, i) => productCard(p, i)).join('');
   renderPagination(page, Math.ceil(totalProducts / LIMIT));
   initWishlistBtns();
   initCardSliders();
 }
 
-function productCard(p) {
+function productCard(p, cardIndex = 0) {
   const price = p.minPrice ? formatRWF(p.minPrice) : null;
   const hasMultiple = p.maxPrice && p.maxPrice !== p.minPrice;
   const images = (p.media || []).filter(m => !m.url?.match(/\.(mp4|webm|mov)$/i));
@@ -253,7 +278,7 @@ function productCard(p) {
           ${hasFlip ? `
             <div class="pci-flip">
               <div class="pci-front">
-                <img src="${frontImg.url}" alt="${frontImg.alt || p.name}" loading="eager" width="400" height="533"
+                <img src="${frontImg.url}" alt="${frontImg.alt || p.name}" loading="eager"${cardIndex < 3 ? ' fetchpriority="high"' : ''} width="400" height="533"
                   onerror="this.src='${placeholder}'">
               </div>
               <div class="pci-back">

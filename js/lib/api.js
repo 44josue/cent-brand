@@ -9,6 +9,29 @@ const TTL = { short: 2 * 60_000, medium: 5 * 60_000, long: 10 * 60_000 };
 
 // ── PRODUCTS ─────────────────────────────────────────────────────────────────
 
+const SHOP_PREFETCH_KEY = 'cent_shop_v1';
+const SHOP_PREFETCH_TTL = 5 * 60_000;
+
+export function getShopPrefetchCache() {
+  try {
+    const s = localStorage.getItem(SHOP_PREFETCH_KEY);
+    if (!s) return null;
+    const { ts, data } = JSON.parse(s);
+    return Date.now() - ts < SHOP_PREFETCH_TTL ? data : null;
+  } catch { return null; }
+}
+
+export function setShopPrefetchCache(data) {
+  try { localStorage.setItem(SHOP_PREFETCH_KEY, JSON.stringify({ ts: Date.now(), data })); } catch {}
+}
+
+export async function prefetchProducts() {
+  try {
+    const products = await getProducts({ sort: 'newest', limit: 24 });
+    setShopPrefetchCache(products);
+  } catch {}
+}
+
 export async function getProducts({ categorySlug, collectionSlug, collaboratorSlug, featured, sort, limit = 20, offset = 0, sizes = [], inStockOnly = false, priceMin = null, priceMax = null } = {}) {
   const isPriceSort = sort === 'price_asc' || sort === 'price_desc';
 
