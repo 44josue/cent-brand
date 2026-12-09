@@ -1,7 +1,8 @@
 import { renderAdminShell } from '../../components/admin-shell.js';
-import { getDashboardStats, getAdminOrders } from '../../lib/api.js';
-import { formatRWF, formatDate, statusBadge, shortToken, initTheme } from '../../lib/utils.js';
+import { getDashboardStats, getAdminOrders, getAdminProducts, getProductVisibilityCounts, setProductVisibility } from '../../lib/api.js';
+import { formatRWF, formatDate, statusBadge, shortToken, initTheme, toast } from '../../lib/utils.js';
 import { pageUrl } from '../../lib/paths.js';
+import { VISIBILITY, visibilitySelect, bindVisibilitySelects } from '../../lib/product-visibility.js';
 
 initTheme();
 
@@ -36,11 +37,92 @@ async function renderPage(container) {
           <div class="skeleton skeleton-rows" style="border-radius:var(--radius-lg)"></div>
         </div>
       </div>
+
+      <div style="margin-top:var(--space-8)">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:var(--space-2)">
+          <h2 style="font-size:var(--text-xl)">Where Products Show</h2>
+          <a href="${pageUrl('admin/products/')}" class="btn btn-secondary btn-sm">Manage All</a>
+        </div>
+        <p style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:var(--space-4)">
+          Choose for each product: Shop &amp; Rack, Shop only, Rack only, or Hidden (kept in the system, not visible to customers).
+        </p>
+        <div id="visibility-stats" class="stats-grid"></div>
+        <div id="visibility-products" style="margin-top:var(--space-4)">
+          <div class="skeleton skeleton-rows" style="border-radius:var(--radius-lg)"></div>
+        </div>
+      </div>
     </div>
   `;
 
   loadStats();
   loadRecentOrders();
+  loadVisibilityStats();
+  loadVisibilityProducts();
+}
+
+const VISIBILITY_HINTS = {
+  both: 'On the Shop and the Rack',
+  shop: 'Shop listing, not on the Rack',
+  rack: 'On the Rack, not in the Shop',
+  hidden: 'In the system, not visible',
+};
+
+async function loadVisibilityStats() {
+  const el = document.getElementById('visibility-stats');
+  if (!el) return;
+  try {
+    const counts = await getProductVisibilityCounts();
+    el.innerHTML = VISIBILITY.map(v => `
+      <a class="stat-card" href="${pageUrl('admin/products/')}${v.value === 'both' ? '' : `?visibility=${v.value}`}" style="text-decoration:none;color:inherit">
+        <div class="stat-label">${v.label}</div>
+        <div class="stat-value">${counts[v.value]}</div>
+        <div class="stat-sub">${VISIBILITY_HINTS[v.value]}</div>
+      </a>
+    `).join('');
+  } catch (err) {
+    console.error('loadVisibilityStats:', err);
+    el.innerHTML = '';
+  }
+}
+
+async function loadVisibilityProducts() {
+  const el = document.getElementById('visibility-products');
+  if (!el) return;
+  try {
+    const { products, total } = await getAdminProducts({ limit: 10 });
+    if (!products.length) {
+      el.innerHTML = `<div class="card"><div class="empty-state"><h3>No products yet</h3><p>Add products to choose where they show.</p></div></div>`;
+      return;
+    }
+    el.innerHTML = `
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Product</th><th>Shows on</th></tr></thead>
+          <tbody>
+            ${products.map(p => {
+              const media = (p.product_media || []).find(m => m.is_primary) || p.product_media?.[0];
+              return `
+                <tr>
+                  <td data-label="Product">
+                    <div style="display:flex;align-items:center;gap:var(--space-3)">
+                      ${media ? `<img src="${media.url}" alt="" style="width:32px;height:42px;object-fit:cover;border-radius:var(--radius-sm);background:var(--bg-base)">` : `<div style="width:32px;height:42px;background:var(--bg-card);border-radius:var(--radius-sm)"></div>`}
+                      <span style="font-weight:600;font-size:var(--text-sm)">${p.name}</span>
+                    </div>
+                  </td>
+                  <td data-label="Shows on">${visibilitySelect(p)}</td>
+                </tr>
+              `;
+            }).join('')}
+          </tbody>
+        </table>
+      </div>
+      ${total > products.length ? `<p style="font-size:var(--text-xs);color:var(--text-muted);margin-top:var(--space-2)">Showing the ${products.length} newest of ${total} products. <a href="${pageUrl('admin/products/')}">See all</a></p>` : ''}
+    `;
+    bindVisibilitySelects(el, setProductVisibility, toast, loadVisibilityStats);
+  } catch (err) {
+    console.error('loadVisibilityProducts:', err);
+    el.innerHTML = '<p style="color:var(--text-muted)">Could not load products.</p>';
+  }
 }
 
 async function loadStats() {

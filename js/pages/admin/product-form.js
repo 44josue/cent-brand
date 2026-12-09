@@ -3,6 +3,7 @@ import { getProductById, upsertProduct, upsertVariant, deleteVariant, deleteProd
 import { roleOf, nextRole, roleOptionsHtml, isVideoUrl, ROLE_HELP, parseMediaName, slugPart, storagePathFromUrl, mediaFileName, ROLE_ORDER } from '../../lib/media-roles.js';
 import { studioCutout } from '../../lib/studio-cutout.js';
 import { formatRWF, getParam, toast, slugify, initTheme } from '../../lib/utils.js';
+import { VISIBILITY, visibilityOf, visibilityFlags } from '../../lib/product-visibility.js';
 import { pageUrl } from '../../lib/paths.js';
 
 initTheme();
@@ -132,13 +133,13 @@ function renderForm(container, product, categories, collections, collaborators =
 
         <div class="card">
           <h3 style="margin-bottom:var(--space-4)">Settings</h3>
-          <label style="display:flex;align-items:center;gap:var(--space-3);cursor:pointer;margin-bottom:var(--space-4)">
-            <label class="toggle">
-              <input type="checkbox" id="pf-active-check" ${p.is_active !== false ? 'checked' : ''}>
-              <div class="toggle-track"><div class="toggle-thumb"></div></div>
-            </label>
-            <span style="font-size:var(--text-sm)">Active (visible on store)</span>
-          </label>
+          <div class="input-group" style="margin-bottom:var(--space-4)">
+            <label class="input-label" for="pf-visibility">Shows on</label>
+            <select class="input" id="pf-visibility">
+              ${VISIBILITY.map(v => `<option value="${v.value}" ${v.value === visibilityOf(productId ? p : { is_active: true }) ? 'selected' : ''}>${v.label}</option>`).join('')}
+            </select>
+            <p style="font-size:var(--text-xs);color:var(--text-muted);margin-top:var(--space-1)">Hidden keeps the product in the system without showing it to customers.</p>
+          </div>
           <label style="display:flex;align-items:center;gap:var(--space-3);cursor:pointer">
             <label class="toggle">
               <input type="checkbox" id="pf-featured-check" ${p.is_featured ? 'checked' : ''}>
@@ -640,7 +641,7 @@ async function saveProduct() {
   const category_id = document.getElementById('pf-category').value || null;
   const collection_id = document.getElementById('pf-collection').value || null;
   const collaborator_id = document.getElementById('pf-collaborator')?.value || null;
-  const is_active = document.getElementById('pf-active-check')?.checked ?? true;
+  const visibility = visibilityFlags(document.getElementById('pf-visibility')?.value || 'both');
   const is_featured = document.getElementById('pf-featured-check')?.checked ?? false;
 
   if (!name) { toast.error('Product name is required.'); return; }
@@ -650,7 +651,7 @@ async function saveProduct() {
   btn.innerHTML = '<span class="spinner"></span>';
 
   try {
-    const data = { name, slug, description, category_id, collection_id, collaborator_id, is_active, is_featured };
+    const data = { name, slug, description, category_id, collection_id, collaborator_id, ...visibility, is_featured };
     if (productId) data.id = productId;
     const saved = await upsertProduct(data);
     const savedId = saved?.id || productId;
