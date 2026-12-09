@@ -1,5 +1,5 @@
 import { renderAdminShell } from '../../components/admin-shell.js';
-import { getAdminProducts, deleteProduct } from '../../lib/api.js';
+import { getAdminProducts, deleteProduct, setProductVisibility } from '../../lib/api.js';
 import { formatRWF, toast, initTheme } from '../../lib/utils.js';
 import { pageUrl } from '../../lib/paths.js';
 
@@ -69,12 +69,13 @@ async function loadProducts(container) {
                   <td data-label="Variants" style="font-size:var(--text-sm)">${active.length} active / ${variants.length} total</td>
                   <td data-label="Price" style="font-weight:600;font-size:var(--text-sm)">${minPrice ? formatRWF(minPrice) : '—'}</td>
                   <td data-label="Status">
-                    <span class="badge ${p.is_active ? 'badge-success' : 'badge-default'}">${p.is_active ? 'Active' : 'Draft'}</span>
+                    <span class="badge ${p.is_active ? 'badge-success' : 'badge-default'}" title="${p.is_active ? 'Visible on the Shop and the Rack' : 'Hidden from the Shop and the Rack'}">${p.is_active ? 'Visible' : 'Hidden'}</span>
                     ${p.is_featured ? '<span class="badge badge-info" style="margin-left:4px">Featured</span>' : ''}
                   </td>
                   <td data-label="Actions">
                     <div style="display:flex;gap:var(--space-2)">
                       <a href="${pageUrl('admin/product-form/')}?id=${p.id}" class="btn btn-secondary btn-sm">Edit</a>
+                      <button class="btn btn-secondary btn-sm visibility-btn" data-id="${p.id}" data-name="${p.name}" data-visible="${p.is_active ? '1' : '0'}" title="${p.is_active ? 'Hide from the Shop and the Rack' : 'Show on the Shop and the Rack again'}">${p.is_active ? 'Hide' : 'Unhide'}</button>
                       <button class="btn btn-ghost btn-sm delete-btn" data-id="${p.id}" data-name="${p.name}">Delete</button>
                     </div>
                   </td>
@@ -85,6 +86,23 @@ async function loadProducts(container) {
         </table>
       </div>
     `;
+
+    tableEl.querySelectorAll('.visibility-btn').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const show = btn.dataset.visible !== '1';
+        btn.disabled = true;
+        try {
+          await setProductVisibility(btn.dataset.id, show);
+          toast.success(show
+            ? `"${btn.dataset.name}" is visible on the Shop and the Rack again.`
+            : `"${btn.dataset.name}" is hidden from the Shop and the Rack.`);
+          loadProducts(container);
+        } catch (err) {
+          btn.disabled = false;
+          toast.error(err.message || 'Could not update visibility.');
+        }
+      });
+    });
 
     tableEl.querySelectorAll('.delete-btn').forEach(btn => {
       btn.addEventListener('click', async () => {

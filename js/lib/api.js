@@ -783,6 +783,17 @@ export async function upsertProduct(product) {
   }
 }
 
+/** Hide (false) or unhide (true) a product on the Shop and the Rack without deleting it. */
+export async function setProductVisibility(id, visible) {
+  const { data, error } = await supabase
+    .from('products').update({ is_active: visible }).eq('id', id).select('slug').single();
+  if (error) throw error;
+  // Drop this browser's cached storefront data so the change shows right away.
+  try { localStorage.removeItem(SHOP_PREFETCH_KEY); } catch {}
+  if (data?.slug) invalidate('product:' + data.slug);
+  return data;
+}
+
 export async function deleteProduct(id) {
   const { error } = await supabase.from('products').delete().eq('id', id);
   if (error) throw error;

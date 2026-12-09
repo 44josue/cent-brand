@@ -137,7 +137,7 @@ function renderForm(container, product, categories, collections, collaborators =
               <input type="checkbox" id="pf-active-check" ${p.is_active !== false ? 'checked' : ''}>
               <div class="toggle-track"><div class="toggle-thumb"></div></div>
             </label>
-            <span style="font-size:var(--text-sm)">Active (visible on store)</span>
+            <span style="font-size:var(--text-sm)">Visible on the Shop and the Rack (turn off to hide)</span>
           </label>
           <label style="display:flex;align-items:center;gap:var(--space-3);cursor:pointer">
             <label class="toggle">
