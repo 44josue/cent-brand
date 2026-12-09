@@ -886,6 +886,8 @@ CREATE TABLE public.products (
     collection_id uuid,
     is_featured boolean DEFAULT false NOT NULL,
     is_active boolean DEFAULT true NOT NULL,
+    show_in_shop boolean DEFAULT true NOT NULL,
+    show_on_rack boolean DEFAULT true NOT NULL,
     surface public.surface DEFAULT 'both'::public.surface NOT NULL,
     meta_title text,
     meta_description text,

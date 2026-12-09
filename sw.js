@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'cent-v16';
+const CACHE_VERSION = 'cent-v17';
 
 // Base path this worker is scoped to — '/' locally, '/cent-brand/' on GitHub Pages
 const BASE = new URL(self.registration.scope).pathname;

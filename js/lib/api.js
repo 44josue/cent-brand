@@ -1,6 +1,7 @@
 import { supabase, EDGE_URL } from './supabase.js';
 import { withCache, invalidate, invalidatePrefix } from './cache.js';
 import { resolveMediaUrl } from './paths.js';
+import { visibilityFlags, visibilityOf } from './product-visibility.js';
 
 /** Media rows with site-relative asset paths resolved to real URLs. */
 const resolveMedia = list => (list || []).map(m => (m?.url ? { ...m, url: resolveMediaUrl(m.url) } : m));
@@ -9,7 +10,7 @@ const TTL = { short: 2 * 60_000, medium: 5 * 60_000, long: 10 * 60_000 };
 
 // ── PRODUCTS ─────────────────────────────────────────────────────────────────
 
-const SHOP_PREFETCH_KEY = 'cent_shop_v1';
+const SHOP_PREFETCH_KEY = 'cent_shop_v2';
 const SHOP_PREFETCH_TTL = 5 * 60_000;
 
 export function getShopPrefetchCache() {
@@ -32,7 +33,8 @@ export async function prefetchProducts() {
   } catch {}
 }
 
-export async function getProducts({ categorySlug, collectionSlug, collaboratorSlug, featured, sort, limit = 20, offset = 0, sizes = [], inStockOnly = false, priceMin = null, priceMax = null } = {}) {
+/** Storefront products. channel 'shop' (default) or 'rack' picks which listing they must be switched on for. */
+export async function getProducts({ channel = 'shop', categorySlug, collectionSlug, collaboratorSlug, featured, sort, limit = 20, offset = 0, sizes = [], inStockOnly = false, priceMin = null, priceMax = null } = {}) {
   const isPriceSort = sort === 'price_asc' || sort === 'price_desc';
 
   let query = supabase
@@ -45,7 +47,8 @@ export async function getProducts({ categorySlug, collectionSlug, collaboratorSl
       product_variants(id, size, color, price_cents, stock, is_active),
       product_media(url, alt, is_primary, sort_order, variant_id)
     `)
-    .eq('is_active', true);
+    .eq('is_active', true)
+    .eq(channel === 'rack' ? 'show_on_rack' : 'show_in_shop', true);
 
   if (!isPriceSort) query = query.range(offset, offset + limit - 1);
 
@@ -124,7 +127,7 @@ export async function getProductById(id) {
   const { data, error } = await supabase
     .from('products')
     .select(`
-      id, slug, name, description, is_featured, is_active, category_id, collection_id, collaborator_id,
+      id, slug, name, description, is_featured, is_active, show_in_shop, show_on_rack, category_id, collection_id, collaborator_id,
       product_variants(id, sku, size, color, price_cents, stock, is_active),
       product_media(id, url, alt, is_primary, sort_order)
     `)
@@ -146,6 +149,7 @@ export async function getRelatedProducts(categoryId, excludeId, limit = 4) {
     `)
     .eq('category_id', categoryId)
     .eq('is_active', true)
+    .eq('show_in_shop', true)
     .neq('id', excludeId)
     .limit(limit);
 
@@ -164,6 +168,7 @@ export async function searchProducts(query, limit = 8) {
     `)
     .ilike('name', `%${query}%`)
     .eq('is_active', true)
+    .eq('show_in_shop', true)
     .limit(limit);
 
   if (error) throw error;
@@ -783,13 +788,16 @@ export async function upsertProduct(product) {
   }
 }
 
-/** Hide (false) or unhide (true) a product on the Shop and the Rack without deleting it. */
-export async function setProductVisibility(id, visible) {
+/**
+ * Sets where a product shows: 'both' | 'shop' | 'rack' | 'hidden' (see lib/product-visibility.js).
+ * Hidden keeps the product in the system and remembers its shop/rack choice.
+ */
+export async function setProductVisibility(id, value) {
   const { data, error } = await supabase
-    .from('products').update({ is_active: visible }).eq('id', id).select('slug').single();
+    .from('products').update(visibilityFlags(value)).eq('id', id).select('slug').single();
   if (error) throw error;
   // Drop this browser's cached storefront data so the change shows right away.
-  try { localStorage.removeItem(SHOP_PREFETCH_KEY); } catch {}
+  try { localStorage.removeItem(SHOP_PREFETCH_KEY); localStorage.removeItem('cent_rack_v2'); } catch {}
   if (data?.slug) invalidate('product:' + data.slug);
   return data;
 }
@@ -799,11 +807,11 @@ export async function deleteProduct(id) {
   if (error) throw error;
 }
 
-export async function getAdminProducts({ search, categoryId, isActive, limit = 25, offset = 0 } = {}) {
+export async function getAdminProducts({ search, categoryId, isActive, visibility, limit = 25, offset = 0 } = {}) {
   let query = supabase
     .from('products')
     .select(`
-      id, slug, name, is_featured, is_active, created_at, category_id, collection_id, collaborator_id,
+      id, slug, name, is_featured, is_active, show_in_shop, show_on_rack, created_at, category_id, collection_id, collaborator_id,
       categories:category_id(name),
       collaborators:collaborator_id(name, brand_name),
       product_variants(id, price_cents, stock, is_active),
@@ -815,6 +823,9 @@ export async function getAdminProducts({ search, categoryId, isActive, limit = 2
   if (search) query = query.ilike('name', `%${search}%`);
   if (categoryId) query = query.eq('category_id', categoryId);
   if (isActive !== undefined) query = query.eq('is_active', isActive);
+  if (visibility === 'hidden') query = query.or('is_active.eq.false,and(show_in_shop.eq.false,show_on_rack.eq.false)');
+  else if (visibility === 'shop') query = query.eq('is_active', true).eq('show_in_shop', true);
+  else if (visibility === 'rack') query = query.eq('is_active', true).eq('show_on_rack', true);
 
   const { data, error, count } = await query;
   if (error) throw error;
@@ -1054,6 +1065,15 @@ export async function createReceipt(orderId) {
 }
 
 // ── DASHBOARD STATS ───────────────────────────────────────────────────────────
+
+/** How many products show on Shop & Rack, Shop only, Rack only, or are hidden. */
+export async function getProductVisibilityCounts() {
+  const { data, error } = await supabase.from('products').select('is_active, show_in_shop, show_on_rack');
+  if (error) throw error;
+  const counts = { both: 0, shop: 0, rack: 0, hidden: 0, total: (data || []).length };
+  for (const p of data || []) counts[visibilityOf(p)]++;
+  return counts;
+}
 
 export async function getDashboardStats() {
   const [totalRes, pendingRes, verifiedTodayRes, revenueRes, customersRes] = await Promise.all([

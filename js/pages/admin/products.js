@@ -1,10 +1,20 @@
 import { renderAdminShell } from '../../components/admin-shell.js';
-import { getAdminProducts, deleteProduct, setProductVisibility } from '../../lib/api.js';
-import { formatRWF, toast, initTheme } from '../../lib/utils.js';
+import { getAdminProducts, deleteProduct, setProductVisibility, getProductVisibilityCounts } from '../../lib/api.js';
+import { formatRWF, toast, initTheme, getParam, setParams } from '../../lib/utils.js';
 import { pageUrl } from '../../lib/paths.js';
+import { visibilitySelect, bindVisibilitySelects } from '../../lib/product-visibility.js';
 
 initTheme();
 renderAdminShell('Products', renderPage);
+
+const FILTERS = [
+  { value: '',       label: 'All',         count: c => c.total },
+  { value: 'shop',   label: 'On the Shop', count: c => c.both + c.shop },
+  { value: 'rack',   label: 'On the Rack', count: c => c.both + c.rack },
+  { value: 'hidden', label: 'Hidden',      count: c => c.hidden },
+];
+
+let currentFilter = getParam('visibility') || '';
 
 async function renderPage(container) {
   container.innerHTML = `
@@ -13,10 +23,39 @@ async function renderPage(container) {
         <h1>Products</h1>
         <a href="${pageUrl('admin/product-form/')}" class="btn btn-primary btn-sm">+ New Product</a>
       </div>
+      <p style="font-size:var(--text-sm);color:var(--text-muted);margin-bottom:var(--space-4)">
+        Use <strong>Shows on</strong> to choose where each product appears: Shop &amp; Rack, Shop only, Rack only, or Hidden (kept in the system, not visible to customers).
+      </p>
+      <div id="visibility-filters" style="display:flex;gap:var(--space-2);flex-wrap:wrap;margin-bottom:var(--space-6)"></div>
       <div id="products-table"></div>
     </div>
   `;
+  renderFilters(container);
   loadProducts(container);
+}
+
+async function renderFilters(container, counts) {
+  const el = document.getElementById('visibility-filters');
+  if (!el) return;
+  if (!counts) {
+    try { counts = await getProductVisibilityCounts(); } catch { counts = null; }
+  }
+  el.innerHTML = FILTERS.map(f => `
+    <button class="btn btn-sm ${currentFilter === f.value ? 'btn-primary' : 'btn-secondary'} visibility-filter-btn" data-filter="${f.value}">
+      ${f.label}${counts ? ` <span style="opacity:.7">(${f.count(counts)})</span>` : ''}
+    </button>
+  `).join('');
+  el.querySelectorAll('.visibility-filter-btn').forEach(btn => {
+    btn.addEventListener('click', () => {
+      currentFilter = btn.dataset.filter;
+      setParams({ visibility: currentFilter || null });
+      el.querySelectorAll('.visibility-filter-btn').forEach(b => {
+        b.classList.toggle('btn-primary', b.dataset.filter === currentFilter);
+        b.classList.toggle('btn-secondary', b.dataset.filter !== currentFilter);
+      });
+      loadProducts(container);
+    });
+  });
 }
 
 async function loadProducts(container) {
@@ -24,7 +63,11 @@ async function loadProducts(container) {
   tableEl.innerHTML = '<div class="skeleton skeleton-rows"></div>';
 
   try {
-    const { products } = await getAdminProducts({ limit: 200 });
+    const { products } = await getAdminProducts({ limit: 200, visibility: currentFilter || undefined });
+    if (!products.length && currentFilter) {
+      tableEl.innerHTML = `<div class="card"><div class="empty-state"><h3>No products here</h3><p>No products match this filter.</p></div></div>`;
+      return;
+    }
     if (!products.length) {
       tableEl.innerHTML = `
         <div class="card">
@@ -45,7 +88,7 @@ async function loadProducts(container) {
       <div class="data-table-wrap">
         <table class="data-table">
           <thead><tr>
-            <th>Product</th><th>Category</th><th>Variants</th><th>Price from</th><th>Status</th><th></th>
+            <th>Product</th><th>Category</th><th>Variants</th><th>Price from</th><th>Shows on</th><th></th>
           </tr></thead>
           <tbody>
             ${products.map(p => {
@@ -68,14 +111,13 @@ async function loadProducts(container) {
                   <td data-label="Category" style="font-size:var(--text-sm);color:var(--text-muted)">${p.categories?.name || '—'}</td>
                   <td data-label="Variants" style="font-size:var(--text-sm)">${active.length} active / ${variants.length} total</td>
                   <td data-label="Price" style="font-weight:600;font-size:var(--text-sm)">${minPrice ? formatRWF(minPrice) : '—'}</td>
-                  <td data-label="Status">
-                    <span class="badge ${p.is_active ? 'badge-success' : 'badge-default'}" title="${p.is_active ? 'Visible on the Shop and the Rack' : 'Hidden from the Shop and the Rack'}">${p.is_active ? 'Visible' : 'Hidden'}</span>
-                    ${p.is_featured ? '<span class="badge badge-info" style="margin-left:4px">Featured</span>' : ''}
+                  <td data-label="Shows on">
+                    ${visibilitySelect(p)}
+                    ${p.is_featured ? '<span class="badge badge-packed" style="margin-left:4px">Featured</span>' : ''}
                   </td>
                   <td data-label="Actions">
                     <div style="display:flex;gap:var(--space-2)">
                       <a href="${pageUrl('admin/product-form/')}?id=${p.id}" class="btn btn-secondary btn-sm">Edit</a>
-                      <button class="btn btn-secondary btn-sm visibility-btn" data-id="${p.id}" data-name="${p.name}" data-visible="${p.is_active ? '1' : '0'}" title="${p.is_active ? 'Hide from the Shop and the Rack' : 'Show on the Shop and the Rack again'}">${p.is_active ? 'Hide' : 'Unhide'}</button>
                       <button class="btn btn-ghost btn-sm delete-btn" data-id="${p.id}" data-name="${p.name}">Delete</button>
                     </div>
                   </td>
@@ -87,21 +129,10 @@ async function loadProducts(container) {
       </div>
     `;
 
-    tableEl.querySelectorAll('.visibility-btn').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const show = btn.dataset.visible !== '1';
-        btn.disabled = true;
-        try {
-          await setProductVisibility(btn.dataset.id, show);
-          toast.success(show
-            ? `"${btn.dataset.name}" is visible on the Shop and the Rack again.`
-            : `"${btn.dataset.name}" is hidden from the Shop and the Rack.`);
-          loadProducts(container);
-        } catch (err) {
-          btn.disabled = false;
-          toast.error(err.message || 'Could not update visibility.');
-        }
-      });
+    bindVisibilitySelects(tableEl, setProductVisibility, toast, () => {
+      renderFilters(container);
+      // Under a filter the changed product may no longer belong in the list.
+      if (currentFilter) loadProducts(container);
     });
 
     tableEl.querySelectorAll('.delete-btn').forEach(btn => {
@@ -110,6 +141,7 @@ async function loadProducts(container) {
         try {
           await deleteProduct(btn.dataset.id);
           toast.success('Product deleted.');
+          renderFilters(container);
           loadProducts(container);
         } catch (err) {
           toast.error(err.message || 'Could not delete product.');
